@@ -15,7 +15,7 @@ vuelo-a-vela-dashboard.html como Artifact (o servirlo estático).
 """
 import json, math, datetime, html, pathlib, sys, base64, shutil, subprocess, os
 from zoneinfo import ZoneInfo
-import urllib.parse, urllib.request
+import urllib.parse, urllib.request, urllib.error
 
 HERE = pathlib.Path(__file__).parent
 DATA = HERE / "data"
@@ -55,7 +55,7 @@ _PL = ",".join(f"{v}_{L}hPa" for L in LEVELS for v in
                 "geopotential_height", "cloud_cover"))
 HOURLY = ("temperature_2m,dew_point_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,"
           "wind_gusts_10m,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,"
-          "precipitation,shortwave_radiation,cape,lifted_index,convective_inhibition,"
+          "precipitation,precipitation_probability,shortwave_radiation,cape,lifted_index,convective_inhibition,"
           "boundary_layer_height,pressure_msl,surface_pressure," + _PL)
 
 
@@ -82,7 +82,14 @@ def fetch():
                 "forecast_days": 3, "models": mid,
                 "daily": "temperature_2m_max,sunrise,sunset", "hourly": HOURLY})
             url = "https://api.open-meteo.com/v1/forecast?" + q
-            (DATA / f"{mkey}_{skey}.json").write_bytes(_download(url))
+            try:
+                raw = _download(url, tries=2)
+            except urllib.error.HTTPError as e:
+                # si el modelo no ofrece probabilidad de lluvia, se pide sin ella
+                if e.code != 400:
+                    raise
+                raw = _download(url.replace("precipitation_probability%2C", ""))
+            (DATA / f"{mkey}_{skey}.json").write_bytes(raw)
             print("fetched", mkey, skey)
     fetch_week()
     fetch_carta()
@@ -348,6 +355,26 @@ def analyse(site, day, model):
     else:
         nubes = "Térmica azul (sin cúmulos que marquen la ascendencia)."
 
+    # lluvia del día y en la franja de vuelo
+    rain_day = sum(p["pr"] for p in prof)
+    fly_p = [p for p in prof if 10 <= p["h"] <= 19]
+    rain_fly = sum(p["pr"] for p in fly_p)
+    rain_hrs = sum(1 for p in fly_p if p["pr"] >= 0.1)
+    pp = [h.get("precipitation_probability", [None] * len(t))[k] for k in fly]
+    pp = [x for x in pp if x is not None]
+    rain_prob = max(pp) if pp else None
+    if rain_fly >= 1.0 or (rain_prob is not None and rain_prob >= 60):
+        rain = ("PROBABLE", "no")
+    elif rain_day >= 0.2 or (rain_prob is not None and rain_prob >= 25):
+        rain = ("POSIBLE", "cau")
+    else:
+        rain = ("SIN LLUVIA", "go")
+    # viento en el tope de la térmica (14:00)
+    wtop, wtop_dir = sample_wind(pts18, ceiling)
+    wtop_rate = pen_rate(wtop)
+    # intensidad de las térmicas
+    therm = ("FUERTE", "go") if wbar >= 2.2 else ("MODERADA", "go") if wbar >= 1.4 else ("DÉBIL", "cau") if wbar >= 0.8 else ("MUY DÉBIL", "no")
+
     pmsl = [h["pressure_msl"][k] for k in di]
     dp = pmsl[-1] - pmsl[0]
     sp500, wd500 = sample_wind(pts18, 5600)
@@ -395,7 +422,9 @@ def analyse(site, day, model):
                wpk=wpk, wpk_z=wpk_z, band_lo=band_lo, band_hi=band_hi,
                pen_ave=pen_ave, pen_max=pen_max, cape=cape, li=li, overdev=overdev,
                w10_bar=w10_bar, gust_max=gust_max, gust_hour=gust_hour, gust_factor=gust_factor, surf=surf,
-               nubes=nubes, synop=synop, verdict=verdict)
+               nubes=nubes, synop=synop, verdict=verdict, cape_day=cape_day,
+               rain_day=rain_day, rain_fly=rain_fly, rain_hrs=rain_hrs, rain_prob=rain_prob, rain=rain,
+               wtop=wtop, wtop_dir=wtop_dir, wtop_rate=wtop_rate, therm=therm)
 
 
 # ---------- SVG ----------
@@ -604,10 +633,95 @@ def render_site(a, i, j, m, carta_fig=""):
         </table>
         <p class="fine">QNH {a["qnh"]} hPa · T.máx {a["tmax"]:.0f}°C a las {a["hour_tmax"]:02d}:00 · despegue ≈ {a["elev_real"]} m (DEM del modelo {a["elev_model"]:.0f} m) · viento: más naranja = más fuerte · temp subrayada = bajo 0 °C</p>
       </div>
-      <div class="panel appr"><h4>Apreciación general</h4><ul>{synop}</ul></div>
     </div>
   </div>
 </section>'''
+
+
+ICONS = {
+ "rain":  '<path d="M12 3c3.5 4.6 6 8 6 11a6 6 0 0 1-12 0c0-3 2.5-6.4 6-11z"/>',
+ "storm": '<path d="M7 15a5 5 0 1 1 1.2-9.9A6 6 0 0 1 19.5 8 3.6 3.6 0 0 1 18 15"/><path d="M13 12l-3 5h4l-3 5"/>',
+ "wind":  '<path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7"/>',
+ "top":   '<path d="M4 4h16"/><path d="M12 20V8"/><path d="M7.5 12.5 12 8l4.5 4.5"/>',
+ "therm": '<path d="M12 21c-4-3-4-6 0-9s4-6 0-9"/><path d="M7 19c-2.5-2-2.5-4 0-6"/><path d="M17 19c2.5-2 2.5-4 0-6"/>',
+ "clock": '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
+}
+
+def ico(k):
+    return (f'<svg class="ap-ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" '
+            f'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{ICONS[k]}</svg>')
+
+def ap_row(icon, label, value, chip, text, extra=""):
+    w, sev = chip
+    return (f'<div class="ap-row" data-sev="{sev}">{ico(icon)}'
+            f'<div class="ap-l">{esc(label)}</div>'
+            f'<div class="ap-v">{value}</div>'
+            f'<span class="ap-chip" data-sev="{sev}">{esc(w)}</span>'
+            f'<p class="ap-t">{text}</p>{extra}</div>')
+
+def render_appr(a, i, j, m, daylabel):
+    v, vs = a["verdict"]
+    # 1 · lluvia
+    if a["rain_prob"] is not None:
+        rv = f'{a["rain_prob"]:.0f}<span class="u">%</span>'
+        rt = f'Probabilidad máx. 10–19 h · {a["rain_day"]:.1f} mm en el día'
+    else:
+        rv = f'{a["rain_day"]:.1f}<span class="u">mm</span>'
+        rt = 'Total del día (el modelo no entrega probabilidad)'
+    if a["rain_hrs"]:
+        rt += f' · {a["rain_hrs"]} h con lluvia en la franja de vuelo'
+    # 2 · tormentas
+    od_w, od_s, od_t = a["overdev"]
+    li = "n/d" if a["li"] is None else f'{a["li"]:.1f}'
+    sv = f'{a["cape_day"]:.0f}<span class="u">J/kg</span>'
+    st = f'{esc(od_t)} <span class="ap-k">CAPE máx · LI {li}</span>'
+    # 3 · viento despegue / tope
+    if a["gust_max"] is not None:
+        wv = f'{round(a["w10_bar"])}<i>/</i>{round(a["gust_max"])}<span class="u">km/h</span>'
+        wt = f'Media / racha máx ({a["gust_hour"]:02d} h) a 10 m · {esc(a["surf"][2])}'
+    else:
+        wv, wt = "n/d", esc(a["surf"][2])
+    tv = (f'{wind_arrow(a["wtop_dir"])}{round(a["wtop"])}<span class="u">km/h</span>')
+    tt = (f'Del {deg_to_card(a["wtop_dir"])} a ~{round(a["ceiling"], -2):.0f} m (14 h) · '
+          f'penetración {a["wtop_rate"][0].lower()}')
+    # 4 · techo
+    cv = f'{round(a["ceiling"], -1):.0f}<span class="u">m</span>'
+    ct = (f'+{round(a["band"], -1):.0f} m sobre el despegue · '
+          + (f'cúmulos, base ~{round(a["lcl_min"], -1):.0f} m' if a["cumulus"] else 'térmica azul'))
+    cchip = ("ALTO", "go") if a["band"] >= 900 else ("MEDIO", "cau") if a["band"] >= 400 else ("BAJO", "no")
+    # 5 · intensidad
+    iv = f'{a["wbar"]:.1f}<span class="u">m/s</span>'
+    it = f'Media horas centrales · máx ~{a["wmax"]:.1f} · neto útil ~{a["netto_bar"]:.1f} m/s'
+    # 6 · ventana
+    if a["win"]:
+        h0, h1 = a["win"]; dur = h1 - h0
+        wnv = f'{h0:02d}<i>–</i>{h1:02d}<span class="u">h</span>'
+        wnt = f'{dur} h de térmica utilizable'
+        wchip = ("AMPLIA", "go") if dur >= 6 else ("CORTA", "cau") if dur >= 3 else ("MÍNIMA", "no")
+        # barra 8–21 h
+        lo, hi = 8, 21
+        bar = (f'<div class="ap-win"><span style="left:{(h0-lo)/(hi-lo)*100:.1f}%;'
+               f'width:{dur/(hi-lo)*100:.1f}%"></span>'
+               + "".join(f'<b style="left:{(x-lo)/(hi-lo)*100:.1f}%">{x}</b>' for x in (9, 12, 15, 18)) + '</div>')
+    else:
+        wnv, wnt, wchip, bar = "—", "Sin ventana térmica", ("SIN VENTANA", "no"), ""
+    rows = "".join([
+        ap_row("rain", "Lluvia", rv, a["rain"], rt),
+        ap_row("storm", "Tormentas", sv, (od_w, od_s), st),
+        ap_row("wind", "Viento en despegue", wv, (a["surf"][0], a["surf"][1] or "cau"), wt),
+        ap_row("wind", "Viento en tope de térmica", tv, a["wtop_rate"], tt),
+        ap_row("top", "Techo del día", cv, cchip, ct),
+        ap_row("therm", "Intensidad de térmicas", iv, a["therm"], it),
+        ap_row("clock", "Ventana de vuelo", wnv, wchip, wnt, bar),
+    ])
+    syn = esc(a["synop"][0]) if a["synop"] else ""
+    hidden = "" if (i == 0 and j == 0 and m == 0) else " hidden"
+    return (f'<section class="ap" id="ap-{i}-{j}-{m}"{hidden}>'
+            f'<header class="ap-h"><div><div class="ap-eye">Apreciación del día</div>'
+            f'<h3>{esc(a["name"])} · {esc(daylabel)} <small>{esc(a["mlabel"])}</small></h3></div>'
+            f'<div class="ap-ver" data-sev="{vs}">{esc(v)}</div></header>'
+            f'<div class="ap-grid">{rows}</div>'
+            f'<p class="ap-syn">{syn}</p></section>')
 
 
 MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
@@ -714,6 +828,14 @@ def main():
         if wd:
             weeks += (f'<section class="wk" data-site="{i}"><h4>Próximos 7 días · {esc(s_[1])}{ttmark(wk_help)}</h4>'
                       f'<div class="wk-sc">{html_week(wd)}</div></section>')
+
+    apprs = ""
+    for i, s in enumerate(SITES):
+        for j, day in enumerate(DAYS):
+            dd = datetime.date.fromisoformat(day)
+            dl = ("hoy " if j == 0 else "") + f'{WD[dd.weekday()]} {dd.day:02d}-{MES[dd.month-1]}'
+            for n, md in enumerate(MODELS):
+                apprs += render_appr(data[(s[0], day, md[0])], i, j, n, dl)
 
     panels = ""
     for i, s in enumerate(SITES):
@@ -950,6 +1072,34 @@ footer{{border-top:2px solid var(--ink)}}
 footer a,.cf-src a{{color:var(--ink);text-decoration:underline;text-underline-offset:2px}}
 footer code{{border-radius:2px;background:var(--cream);border-color:var(--ink)}}
 .eyebrow,.sub{{position:relative}}
+/* Apreciación del día: tarjeta destacada bajo los 7 días */
+.ap{{margin:14px 0 0;border:2px solid var(--ink);border-radius:2px;background:var(--ink);color:#fff;box-shadow:6px 6px 0 var(--or)}}
+.ap-h{{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:18px 22px 14px;border-bottom:1.5px solid #ffffff33}}
+.ap-eye{{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.14em;color:var(--mus)}}
+.ap-h h3{{margin:2px 0 0;font-size:clamp(1.15rem,2.6vw,1.5rem);font-weight:800;letter-spacing:-.01em;line-height:1.2}}
+.ap-h h3 small{{font-family:var(--mono);font-size:.7rem;font-weight:400;opacity:.65;margin-left:6px;vertical-align:middle}}
+.ap-ver{{flex:none;font-weight:800;font-size:clamp(.95rem,2.2vw,1.2rem);letter-spacing:.06em;padding:8px 16px;border:2px solid #fff;color:var(--ink);background:var(--cream)}}
+.ap-ver[data-sev="go"]{{background:#7fc8a9}} .ap-ver[data-sev="cau"]{{background:var(--mus)}} .ap-ver[data-sev="no"]{{background:var(--or)}}
+.ap-grid{{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:#ffffff26}}
+.ap-row{{position:relative;display:grid;grid-template-columns:34px 1fr auto;grid-template-areas:"ic l chip" "ic v v" "ic t t";column-gap:12px;padding:14px 20px 14px 18px;background:var(--ink)}}
+.ap-row::before{{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:#7fc8a9}}
+.ap-row[data-sev="cau"]::before{{background:var(--mus)}} .ap-row[data-sev="no"]::before{{background:var(--or)}}
+.ap-row:first-child,.ap-row:nth-child(2){{background:#262622}}
+.ap-row:last-child{{grid-column:1/-1}}
+.ap-ic{{grid-area:ic;width:28px;height:28px;margin-top:2px;color:var(--mus)}}
+.ap-l{{grid-area:l;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;opacity:.8;align-self:center}}
+.ap-v{{grid-area:v;font-family:var(--mono);font-size:1.75rem;font-weight:500;line-height:1.15;margin:2px 0 3px;display:flex;align-items:baseline;gap:2px}}
+.ap-v .u{{font-size:.8rem;opacity:.7;margin-left:4px}} .ap-v i{{font-style:normal;opacity:.5;margin:0 2px}}
+.ap-v .warr{{width:20px;height:20px;align-self:center;margin-right:6px;stroke:#fff;stroke-width:1.6;fill:none;stroke-linecap:round;stroke-linejoin:round}}
+.ap-chip{{grid-area:chip;align-self:center;font-size:10.5px;font-weight:800;letter-spacing:.08em;padding:3px 9px;color:var(--ink);background:#7fc8a9}}
+.ap-chip[data-sev="cau"]{{background:var(--mus)}} .ap-chip[data-sev="no"]{{background:var(--or)}}
+.ap-t{{grid-area:t;margin:0;font-size:12.5px;line-height:1.45;opacity:.85}}
+.ap-k{{font-family:var(--mono);font-size:11px;opacity:.7;white-space:nowrap}}
+.ap-win{{grid-column:2/-1;position:relative;height:22px;margin-top:10px;border-top:1.5px solid #ffffff55}}
+.ap-win span{{position:absolute;top:-5px;height:9px;background:var(--or);border:1.5px solid #fff}}
+.ap-win b{{position:absolute;top:8px;transform:translateX(-50%);font-family:var(--mono);font-size:10px;font-weight:400;opacity:.6}}
+.ap-syn{{margin:0;padding:12px 22px 16px;font-size:12.5px;opacity:.75;border-top:1.5px solid #ffffff33}}
+@media(max-width:640px){{.ap-grid{{grid-template-columns:1fr}}.ap-row:nth-child(2){{background:var(--ink)}}.ap-h{{flex-direction:column;align-items:flex-start}}.ap{{box-shadow:4px 4px 0 var(--or)}}}}
 @media (prefers-reduced-motion:reduce){{*{{transition:none!important}}}}
 </style>
 
@@ -965,6 +1115,8 @@ footer code{{border-radius:2px;background:var(--cream);border-color:var(--ink)}}
 </header>
 
 {weeks}
+
+{apprs}
 
 {upd_dlg}
 
@@ -995,6 +1147,9 @@ footer code{{border-radius:2px;background:var(--cream);border-color:var(--ink)}}
   var wrap=document.querySelector('.wrap'), sel={{site:'0',day:'0',mod:'0'}};
   function apply(){{
     wrap.querySelectorAll('.wk').forEach(function(el){{ el.hidden = el.dataset.site!==sel.site; }});
+    wrap.querySelectorAll('.ap').forEach(function(el){{
+      el.hidden = el.id!=='ap-'+sel.site+'-'+sel.day+'-'+sel.mod;
+    }});
     wrap.querySelectorAll('.site').forEach(function(el){{
       el.hidden = el.id!=='site-'+sel.site+'-'+sel.day+'-'+sel.mod;
     }});
