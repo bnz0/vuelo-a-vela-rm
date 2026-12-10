@@ -429,8 +429,8 @@ def analyse(site, day, model):
 
 # ---------- SVG ----------
 def svg_chart(a):
-    W, H = 560, 366
-    ml, mr, mt, mb = 52, 16, 22, 30
+    W, H = 380, 390
+    ml, mr, mt, mb = 40, 10, 24, 34
     pw, ph = W - ml - mr, H - mt - mb
     hmin, hmax = 8, 20
     zmax = max(5000, math.ceil((a["top_max"] + 600) / 500) * 500)
@@ -491,7 +491,7 @@ def svg_chart(a):
         p.append(f'<text x="{ml-8}" y="{Y(z)+3:.1f}" text-anchor="end" class="ct">{z}</text>')
     for hr in range(8, 21, 2):
         p.append(f'<line x1="{X(hr):.1f}" y1="{mt}" x2="{X(hr):.1f}" y2="{mt+ph}" stroke="var(--grid)" stroke-width="1"/>')
-        p.append(f'<text x="{X(hr):.1f}" y="{H-10}" text-anchor="middle" class="ct">{hr:02d}</text>')
+        p.append(f'<text x="{X(hr):.1f}" y="{H-18}" text-anchor="middle" class="ct">{hr:02d}</text>')
     p.append(f'<rect x="{ml}" y="{Y(a["elev_real"]):.1f}" width="{pw}" height="{mt+ph-Y(a["elev_real"]):.1f}" fill="var(--terrain)"/>')
     p.append(f'<line x1="{ml}" y1="{Y(a["elev_real"]):.1f}" x2="{ml+pw}" y2="{Y(a["elev_real"]):.1f}" stroke="var(--terrain-edge)" stroke-width="1.5"/>')
     if band:
@@ -513,8 +513,8 @@ def svg_chart(a):
         p.append(f'<text x="{ml+4}" y="{base_y-4:.1f}" class="ct" fill="var(--precip)">lluvia {pr_max:.1f} mm/h máx</text>')
 
     p.append(f'<text x="{ml}" y="12" class="cl">Altitud m MSL</text>')
-    p.append(f'<text x="{ml+pw}" y="12" text-anchor="end" class="cl">Nubosidad · tono = cobertura</text>')
-    p.append(f'<text x="{ml}" y="{H-1}" class="cl">Hora local</text>')
+    p.append(f'<text x="{ml+pw}" y="12" text-anchor="end" class="cl">Nube: más tono = más cobertura</text>')
+    p.append(f'<text x="{ml}" y="{H-3}" class="cl">Hora local</text>')
     p.append('</svg>')
     return "".join(p)
 
@@ -813,22 +813,86 @@ def _ticks(frac, n=10, cls=""):
 
 
 def html_week(days):
-    """Franja mínima a todo el ancho: por día, máx/mín y tres filas de marcas (nubes, lluvia, viento)."""
-    cells = ['<span></span>'] + [""] * 0
-    head, cl, rn, wd = ['<span></span>'], ['<span class="lb">nubes</span>'], ['<span class="lb">lluvia</span>'], ['<span class="lb">viento</span>']
+    """Lista vertical (teléfono): por día, máx/mín, tres filas de marcas (nubes, lluvia, viento) y viento medio."""
+    rows = ['<div class="wk-key"><span><i class="k-cd"></i>nubes</span><span><i class="k-rn"></i>lluvia</span>'
+            '<span><i class="k-wn"></i>viento</span></div>']
     for i, d in enumerate(days):
-        tip = esc(f'{WD[d["date"].weekday()]} {d["date"].day:02d}/{d["date"].month:02d} · {d["tmin"]:.0f}–{d["tmax"]:.0f} °C · '
-                  f'nubes {d["cloud"]:.0f} % · lluvia {d["rain"]:.1f} mm · viento {d["wind"]:.0f} km/h (racha {d["gust"]:.0f})')
         ang = (d["wdir"] + 180) % 360
         arrow = (f'<svg class="wa" viewBox="-6 -6 12 12" style="transform:rotate({ang:.0f}deg)" aria-hidden="true">'
                  f'<path d="M0,5 V-4 M-3,-1.5 L0,-5 L3,-1.5" fill="none" stroke="currentColor" stroke-width="1.3" '
                  f'stroke-linecap="round" stroke-linejoin="round"/></svg>')
-        head.append(f'<div class="wh" title="{tip}"><small>{"hoy" if i==0 else WD[d["date"].weekday()]} {d["date"].day:02d}</small>'
-                    f'<b>{d["tmax"]:.0f}<u>°</u></b><em>{d["tmin"]:.0f}°</em>{arrow}</div>')
-        cl.append(f'<div title="{tip}">{_ticks(d["cloud"] / 100, cls="cd")}</div>')
-        rn.append(f'<div title="{tip}">{_ticks(math.sqrt(d["rain"] / 12) if d["rain"] >= 0.2 else 0, cls="rn")}</div>')
-        wd.append(f'<div title="{tip}">{_ticks(d["wind"] / 40, cls="wn" + (" hi" if d["wind"] >= 25 else " mid" if d["wind"] >= 15 else ""))}</div>')
-    return '<div class="wg">' + "".join(head + cl + rn + wd) + '</div>'
+        rain = f'{d["rain"]:.1f} mm' if d["rain"] >= 0.2 else "seco"
+        rows.append(
+            f'<div class="wk-r"><div class="wk-d"><small>{"hoy" if i == 0 else WD[d["date"].weekday()]} {d["date"].day:02d}</small>'
+            f'<b>{d["tmax"]:.0f}°</b><em>{d["tmin"]:.0f}°</em></div>'
+            f'<div class="wk-t" role="img" aria-label="nubes {d["cloud"]:.0f} %, lluvia {d["rain"]:.1f} mm, viento {d["wind"]:.0f} km/h">'
+            f'{_ticks(d["cloud"] / 100, cls="cd")}'
+            f'{_ticks(math.sqrt(d["rain"] / 12) if d["rain"] >= 0.2 else 0, cls="rn")}'
+            f'{_ticks(d["wind"] / 40, cls="wn")}</div>'
+            f'<div class="wk-w"><b>{arrow}{d["wind"]:.0f} km/h</b>{rain}</div></div>')
+    return "".join(rows)
+
+
+# ---------- portada ----------
+UI_ICONS = {
+ "storm": ICONS["storm"],
+ "cloudy": '<path d="M7 18a4.5 4.5 0 1 1 .8-8.9A5.5 5.5 0 0 1 18.4 10 4 4 0 0 1 17 18z"/>',
+ "clear": '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+ "pin": '<path d="M12 21s7-5.8 7-11.5a7 7 0 1 0-14 0C5 15.2 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+ "down": '<path d="M12 5v14M6 13l6 6 6-6"/>',
+}
+WD_LONG = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+PHOTOS = ["storm", "cloudy", "clear"]   # img/<k>.jpg, fotos de Unsplash
+
+
+def ui_ico(k):
+    return f'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">{UI_ICONS[k]}</svg>'
+
+
+def sky_key(models):
+    """Qué foto y qué ícono representan el día."""
+    if any(a["rain"][0] == "PROBABLE" or a["overdev"][0] == "ALTO" for a in models):
+        return "storm"
+    if any(a["rain"][0] == "POSIBLE" or a["cumulus"] for a in models):
+        return "cloudy"
+    return "clear"
+
+
+def hero_blocks(models, i, j, date):
+    """Titular, lugar y cifras clave de un sitio y día (mismo criterio que la apreciación)."""
+    vm = max(models, key=lambda a: SEV.get(a["verdict"][1], -1))
+    when = "Hoy" if j == 0 else WD_LONG[date.weekday()]
+    key = f"{i}-{j}"
+    hidden = "" if (i == 0 and j == 0) else " hidden"
+    ceil = sum(a["ceiling"] for a in models) / len(models)
+    gusts = [a["gust_max"] for a in models if a["gust_max"] is not None]
+    wins = [a["win"] for a in models]
+    h0 = max(w[0] for w in wins) if all(wins) else 0
+    h1 = min(w[1] for w in wins) if all(wins) else 0
+    win = f"{h0:02d}–{h1:02d} h" if h1 > h0 else "—"
+    gust = f"{round(max(gusts))} km/h" if gusts else "n/d"
+    title = (f'<h1 class="hl" data-hero="{key}" data-sky="{sky_key(models)}"{hidden}>'
+             f'<span>{when}</span><span>{esc(vm["verdict"][0].lower())}</span></h1>')
+    info = (f'<div data-hero="{key}"{hidden}><p class="loc">{ui_ico("pin")}'
+            f'<span>{esc(models[0]["name"])} · {models[0]["elev_real"]} m · Santiago</span></p>'
+            f'<p class="facts"><span>techo <b>{round(ceil, -1):.0f} m</b></span>'
+            f'<span>rachas <b>{gust}</b></span><span>ventana <b>{win}</b></span></p></div>')
+    return title, info
+
+
+def photo_css():
+    """Web: las fotos se sirven como archivos aparte. Artifact: van incrustadas (el sandbox no permite pedirlas)."""
+    css = []
+    for k in PHOTOS:
+        src = HERE / "img" / f"{k}.jpg"
+        if WEB:
+            (OUT.parent / "img").mkdir(parents=True, exist_ok=True)
+            shutil.copy(src, OUT.parent / "img" / src.name)
+            url = f"img/{src.name}"
+        else:
+            url = "data:image/jpeg;base64," + base64.b64encode(src.read_bytes()).decode()
+        css.append(f'.bg[data-k="{k}"]{{background-image:url("{url}")}}')
+    return "".join(css)
 
 
 def main():
@@ -841,16 +905,25 @@ def main():
     first = DATA / f"{MODELS[0][0]}_{SITES[0][0]}.json"
     emitido = datetime.datetime.fromtimestamp(first.stat().st_mtime, CL).strftime("%d-%m-%Y %H:%M")
 
-    tabs = "".join(
-        f'<button class="tab" data-k="site" data-v="{i}"{" aria-pressed=\"true\"" if i==0 else ""}>{esc(s[1])}</button>'
-        for i, s in enumerate(SITES))
-    daybtns = "".join(
-        f'<button class="day" data-k="day" data-v="{j}"{" aria-pressed=\"true\"" if j==0 else ""}>'
-        f'{("hoy · " if j==0 else "") + WD[datetime.date.fromisoformat(d).weekday()] + datetime.date.fromisoformat(d).strftime(" %d-") + MES[datetime.date.fromisoformat(d).month-1]}</button>'
-        for j, d in enumerate(DAYS))
+    dates = [datetime.date.fromisoformat(d) for d in DAYS]
+    options = "".join(f'<option value="{i}">{esc(s[1])}</option>' for i, s in enumerate(SITES))
+    chips = ""
+    for i, s in enumerate(SITES):
+        btns = "".join(
+            f'<button type="button" class="chip" data-k="day" data-v="{j}" aria-pressed="{"true" if j == 0 else "false"}">'
+            f'{ui_ico(sky_key([data[(s[0], day, md[0])] for md in MODELS]))}'
+            f'<span>{"hoy" if j == 0 else f"{WD[dates[j].weekday()]} {dates[j].day:02d}"}</span></button>'
+            for j, day in enumerate(DAYS))
+        chips += f'<div class="chips" data-days="{i}"{"" if i == 0 else " hidden"}>{btns}</div>'
     modbtns = "".join(
-        f'<button class="mod" data-k="mod" data-v="{n}"{" aria-pressed=\"true\"" if n==0 else ""} '
-        f'title="{esc(md[3])}">{esc(md[2])}</button>' for n, md in enumerate(MODELS))
+        f'<button type="button" data-k="mod" data-v="{n}" aria-pressed="{"true" if n == 0 else "false"}" '
+        f'title="{esc(md[3])}">Modelo {esc(md[2])}</button>' for n, md in enumerate(MODELS))
+    titles = infos = ""
+    for i, s in enumerate(SITES):
+        for j, day in enumerate(DAYS):
+            t_, i_ = hero_blocks([data[(s[0], day, md[0])] for md in MODELS], i, j, dates[j])
+            titles += t_
+            infos += i_
 
     carta = DATA / "carta.jpg"
     carta_uri = carta_fig = ""
@@ -877,8 +950,9 @@ def main():
     for i, s_ in enumerate(SITES):
         wd = week_days(s_[0])
         if wd:
-            weeks += (f'<section class="wk" data-site="{i}"><h4>Próximos 7 días · {esc(s_[1])}{ttmark(wk_help)}</h4>'
-                      f'<div class="wk-sc">{html_week(wd)}</div></section>')
+            weeks += (f'<section class="wk" data-site="{i}"{"" if i == 0 else " hidden"}>'
+                      f'<h2 class="sec">Próximos 7 días {ttmark(wk_help)}</h2>'
+                      f'<div class="card wk-in">{html_week(wd)}</div></section>')
 
     apprs = ""
     for i, s in enumerate(SITES):
@@ -893,345 +967,99 @@ def main():
             for n, md in enumerate(MODELS):
                 panels += render_site(data[(s[0], day, md[0])], i, j, n, carta_fig)
 
-    upd_btn = '' if WEB else '<button type="button" id="btnUpdate" class="btn-upd">Actualizar pronóstico</button>'
+    upd_btn = '' if WEB else '<button type="button" id="btnUpdate">Actualizar pronóstico</button>'
     upd_dlg = '' if WEB else f'''<dialog id="dlgUpdate" class="upd-dlg">
   <form method="dialog">
     <h3>Actualizar pronóstico</h3>
     <p>Esta página es una <b>foto</b> de la corrida emitida el <b>{emitido}</b>. El sandbox del Artifact bloquea peticiones externas: no puede traer datos nuevos por sí sola, hay que pedírselo a Claude en esta conversación.</p>
-    <p>Pegá este mensaje en el chat:</p>
+    <p>Pega este mensaje en el chat:</p>
     <textarea id="updMsg" readonly rows="3">Actualiza el pronóstico de vuelo a vela: corré python3 build.py --fetch en Pronostico_exp/vuelo-a-vela/ y volvé a publicar el mismo Artifact (misma URL).</textarea>
     <p id="updCopied" class="upd-copied" hidden>Copiado ✓</p>
     <div class="upd-actions">
-      <button type="button" id="updCopy" class="btn-upd">Copiar mensaje</button>
+      <button type="button" id="updCopy" class="primary">Copiar mensaje</button>
       <button value="close">Cerrar</button>
     </div>
   </form>
-</dialog>
-'''
+</dialog>'''
     web_head = ('<!doctype html><html lang="es"><head><meta charset="utf-8">'
-                '<meta name="viewport" content="width=device-width,initial-scale=1">'
-                '<style>[hidden]{display:none!important}body{font-size:14px}</style>') if WEB else ''
+                '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+                '<meta name="theme-color" content="#131811">') if WEB else ''
     foot_lim = ('Este panel es una <b>foto</b> de una corrida; se regenera solo una vez al día (~06:30 hora de Chile).' if WEB else
                 'Este panel es una <b>foto</b> de una corrida; no se actualiza solo (el sandbox del Artifact bloquea peticiones externas, por eso los datos van incrustados).')
-    foot_daily = '' if WEB else ('<h4>Para una versión diaria</h4>\n  <p><code>python3 build.py --fetch</code> en <code>Pronostico_exp/vuelo-a-vela/</code> vía <code>cron</code> cada mañana y re-publicar el Artifact. Conviene además pedir a la DMC (<code>consultas@meteochile.gob.cl</code>) o al Club de Planeadores confirmación de si la suspensión de la radiosonda es temporal.</p>')
+    css = (HERE / "ui" / "style.css").read_text(encoding="utf-8")
+    js = (HERE / "ui" / "app.js").read_text(encoding="utf-8")
+    if carta_uri:
+        css += f'.cimg{{background-image:url("{carta_uri}")}}'
+    css += photo_css()
+    bgs = "".join(f'<div class="bg" data-k="{k}"></div>' for k in PHOTOS)
+    first_models = [data[(SITES[0][0], DAYS[0], md[0])] for md in MODELS]
+    emit_d, emit_h = emitido[:5], emitido[-5:]
     tpl = f'''{web_head}<title>Pronóstico para Vuelo a Vela RM</title>
 <meta name="description" content="Sondeo de modelo (GFS / ICON) para sitios de parapente de la Región Metropolitana, en reemplazo del boletín DMC sin radiosonda.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&family=DM+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&family=Figtree:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap">
 <style>
-/* Cartel de bloques planos: crema, naranja quemado, salvia y mostaza con filete de tinta,
-   esquinas casi rectas y punteado de imprenta. Sin tema oscuro — todos los colores explícitos. */
-:root{{
-  color-scheme:light;
-  --bg:#e5e1d4; --card:#ece8dc; --ink:#1c1c1a; --ink-dim:#5b594f;
-  --line:#1c1c1a; --line-soft:#1c1c1a2e; --accent:#1c1c1a;
-  --or:#e8703a; --sage:#f2f5f6; --mus:#e8c547; --cream:#ece8dc;
-  --go:#2a5b4a; --cau:#8a6a00; --no:#b3401a;
-  --ct-bg:#efebe0; --ct-ink:#4b4a42;
-  --sky-hi:#f2f5f6; --sky-lo:#efebe0; --grid:#1c1c1a1f; --terrain:#c2b498; --terrain-edge:#1c1c1a;
-  --band:#e8703a66; --top-line:#1c1c1a; --lcl-line:#5b594f; --cloud:#3b4046; --day:#e8c54733; --precip:#2a5b63;
-  --w0:#e8703a12; --w1:#e8703a2a; --w2:#e8703a47; --w3:#e8703a6b; --w4:#e8703a9c; --cold:#1f4f5a;
-  --mono:'DM Mono',ui-monospace,Menlo,monospace;
-  --sans:'Archivo','Helvetica Neue',Arial,sans-serif; --disp:'Archivo','Helvetica Neue',Arial,sans-serif;
-}}
-*{{box-sizing:border-box}}
-body{{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.5;-webkit-font-smoothing:antialiased}}
-.wrap{{max-width:1080px;margin:0 auto;padding:26px 20px 60px}}
-header.mast{{border-bottom:2px solid var(--ink);padding-bottom:14px}}
-.eyebrow{{font-family:var(--disp);text-transform:uppercase;letter-spacing:.16em;font-size:11px;color:var(--accent);font-weight:700}}
-h1{{font-family:var(--disp);font-weight:700;font-size:clamp(1.5rem,4vw,2.15rem);margin:.15em 0 .1em;letter-spacing:-.01em;text-wrap:balance}}
-.sub{{color:var(--ink-dim);font-size:.9rem;max-width:62ch}}
-.meta{{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font-family:var(--mono);font-size:12px;color:var(--ink-dim)}}
-.meta b{{color:var(--ink);font-weight:600}}
-.controls{{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:18px 0 4px;position:sticky;top:0;background:var(--bg);padding:9px 0;z-index:5;border-bottom:1px solid var(--line-soft)}}
-.tabs,.days,.mods{{display:flex;flex-wrap:wrap;gap:4px}}
-.grp-l{{font-family:var(--disp);font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink-dim);align-self:center;font-weight:700}}
-.mods{{margin-left:auto}}
-button{{font-family:var(--disp);font-weight:600;font-size:13px;letter-spacing:.02em;padding:7px 12px;border:1px solid var(--line);background:transparent;color:var(--ink-dim);border-radius:2px;cursor:pointer}}
-button.day,button.mod{{font-family:var(--mono);font-size:12px;padding:6px 10px}}
-.tab[aria-pressed="true"]{{background:var(--ink);color:var(--bg);border-color:var(--ink)}}
-.day[aria-pressed="true"],.mod[aria-pressed="true"]{{border-color:var(--accent);color:var(--accent)}}
-button:focus-visible{{outline:2px solid var(--accent);outline-offset:2px}}
-.tiles{{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);margin:18px 0}}
-@media(max-width:900px){{.tiles{{grid-template-columns:repeat(3,1fr)}}}}
-@media(max-width:640px){{.tiles{{grid-template-columns:repeat(2,1fr)}}}}
-@media(max-width:400px){{.tiles{{grid-template-columns:1fr}}}}
-.tile{{background:var(--card);padding:11px 13px;position:relative}}
-.tile[data-sev]::before{{content:"";position:absolute;left:0;top:0;bottom:0;width:3px}}
-.tile[data-sev="go"]::before{{background:var(--go)}}
-.tile[data-sev="cau"]::before{{background:var(--cau)}}
-.tile[data-sev="no"]::before{{background:var(--no)}}
-.tile-l{{font-family:var(--disp);text-transform:uppercase;letter-spacing:.09em;font-size:10px;color:var(--ink-dim);font-weight:600;position:relative}}
-.tile-v{{font-family:var(--mono);font-size:1.16rem;font-weight:600;margin:2px 0 1px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.25}}
-.tile-v .u{{font-size:.62em;color:var(--ink-dim);margin-left:2px}}
-.tile-v i{{color:var(--ink-dim);font-style:normal;margin:0 1px}}
-.tile-s{{font-size:11px;color:var(--ink-dim);line-height:1.35}}
-button.tt{{all:unset;display:inline-flex;vertical-align:middle;margin-left:4px;cursor:help}}
-.tt-i{{font-family:var(--mono);font-size:8.5px;font-weight:600;line-height:1;width:12px;height:12px;border:1px solid var(--ink-dim);border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--ink-dim);text-transform:none;opacity:.7}}
-button.tt:hover .tt-i,button.tt:focus-visible .tt-i{{border-color:var(--accent);color:var(--accent);opacity:1}}
-.tt-box{{position:absolute;left:10px;right:10px;top:calc(100% + 6px);z-index:50;background:var(--ink);color:var(--bg);font-family:var(--sans);font-weight:400;font-size:11.5px;line-height:1.5;letter-spacing:normal;text-transform:none;text-align:left;padding:9px 11px;border-radius:4px;box-shadow:0 10px 30px rgba(0,0,0,.32);opacity:0;visibility:hidden;transition:opacity .12s ease}}
-button.tt:hover .tt-box,button.tt:focus .tt-box,button.tt:focus-visible .tt-box{{opacity:1;visibility:visible}}
-.row3>div,.wk h4{{position:relative}}
-.wk .tt-box{{left:0;right:auto;width:min(340px,80vw)}}
-.row3 .tt-box{{left:auto;right:0;width:min(250px,72vw)}}
-.grid2{{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px;align-items:start}}
-@media(max-width:820px){{.grid2{{grid-template-columns:1fr}}}}
-.colL{{display:flex;flex-direction:column;gap:20px;min-width:0}}
-.chart{{margin:0;border:1px solid var(--line);background:var(--card);padding:12px}}
-.chart figcaption{{font-size:11.5px;color:var(--ink-dim);margin-bottom:8px}}
-.chart svg{{display:block;border:1px solid var(--line-soft);border-radius:2px;overflow:hidden}}
-.carta-fig{{margin:0;border:1px solid var(--line);background:var(--card);padding:12px}}
-.carta-fig figcaption{{position:relative;font-family:var(--disp);font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-dim);font-weight:600;margin-bottom:8px;display:flex;align-items:center}}
-.cimg{{width:100%;aspect-ratio:5/4;background:#fff center/contain no-repeat;border:1px solid var(--line-soft)}}
-.cf-src{{font-size:10.5px;color:var(--ink-dim);margin-top:6px;font-family:var(--mono)}}
-.cf-src a{{color:var(--accent)}}
-.ct{{fill:var(--ct-ink);font-family:var(--mono);font-size:9px}}
-.cl{{fill:var(--ct-ink);font-family:var(--disp);font-size:9px;text-transform:uppercase;letter-spacing:.08em}}
-.legend{{display:flex;flex-wrap:wrap;gap:12px;margin-top:9px;font-size:11px;color:var(--ink-dim)}}
-.legend i{{display:inline-block;width:16px;height:10px;vertical-align:-1px;margin-right:5px}}
-.sw-band{{background:var(--band)}} .sw-top{{background:var(--top-line)}}
-.sw-lcl{{border-top:2px dashed var(--lcl-line)}}
-.sw-ramp{{background:linear-gradient(90deg,transparent,var(--cloud))}}
-.sw-precip{{background:var(--precip)!important;width:5px!important}}
-.sw-day{{background:var(--day)}}
-.panels{{display:flex;flex-direction:column;gap:14px}}
-.panel{{border:1px solid var(--line);background:var(--card);padding:13px 15px}}
-.panel h4{{font-family:var(--disp);font-size:12px;text-transform:uppercase;letter-spacing:.08em;margin:0 0 8px;color:var(--ink-dim);font-weight:600}}
-table.wt{{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums}}
-table.wt th{{font-family:var(--disp);font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-dim);font-weight:600;text-align:right;padding:0 6px 6px;border-bottom:1px solid var(--line)}}
-table.wt th span{{font-weight:400;opacity:.7}}
-table.wt th:first-child{{text-align:left}}
-table.wt td{{text-align:right;padding:3.5px 6px;border-bottom:1px solid var(--line-soft)}}
-table.wt td.alt{{text-align:left;color:var(--accent);font-weight:600;white-space:nowrap}}
-table.wt td.alt i{{font-style:normal;color:var(--ink-dim);font-weight:400;font-size:.82em}}
-table.wt td.dir{{text-align:right;white-space:nowrap}}
-table.wt td.w0{{background:var(--w0)}} table.wt td.w1{{background:var(--w1)}} table.wt td.w2{{background:var(--w2)}}
-table.wt td.w3{{background:var(--w3)}} table.wt td.w4{{background:var(--w4);font-weight:600}}
-table.wt td.neg{{color:var(--cold);font-weight:600}}
-.warr{{width:11px;height:11px;display:inline-block;vertical-align:-1px;margin-right:4px;fill:none;stroke:var(--ink-dim);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}}
-table.wt tr:last-child td{{border-bottom:none}}
-.fine{{font-size:11px;color:var(--ink-dim);margin:8px 0 0;font-family:var(--mono)}}
-.row3{{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}}
-@media(max-width:520px){{.row3{{grid-template-columns:1fr}}}}
-.row3 .k{{display:block;font-family:var(--disp);font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-dim);font-weight:600}}
-.bignum{{display:block;font-family:var(--mono);font-size:1.5rem;font-weight:600;margin:2px 0}}
-.bignum i{{color:var(--ink-dim);font-style:normal;margin:0 2px}}
-.sup{{font-size:.7em;opacity:.7}}
-.pill{{display:inline-block;font-family:var(--mono);font-size:11px;font-weight:600;padding:2px 7px;border:1px solid var(--line);border-radius:2px;margin:3px 4px 0 0}}
-.pill[data-sev="go"]{{color:var(--go);border-color:var(--go)}}
-.pill[data-sev="cau"]{{color:var(--cau);border-color:var(--cau)}}
-.pill[data-sev="no"]{{color:var(--no);border-color:var(--no)}}
-.wk{{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--card);padding:10px 14px 12px;margin:12px 0 0}}
-.wk h4{{font-family:var(--disp);font-size:10px;text-transform:uppercase;letter-spacing:.12em;margin:0 0 8px;color:var(--ink-dim);font-weight:600}}
-.wg{{display:grid;grid-template-columns:44px repeat(7,minmax(0,1fr));column-gap:14px;row-gap:9px;align-items:center;font-family:var(--mono)}}
-.wg .lb{{font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-dim)}}
-.wh{{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;border-left:1px solid var(--ink);padding-left:7px;margin-bottom:2px}}
-.wh small{{flex:1 0 100%;font-size:10px;color:var(--ink-dim);text-transform:uppercase;letter-spacing:.06em}}
-.wh b{{font-size:1.5rem;font-weight:500;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}}
-.wh b u{{text-decoration:none;font-size:.6em;color:var(--ink-dim)}}
-.wh em{{font-style:normal;font-size:11px;color:var(--ink-dim)}}
-.tk{{display:flex;gap:2px;flex:1}}
-.tk i{{flex:1;height:14px;background:var(--line-soft);position:relative}}
-.tk i::after{{content:"";position:absolute;inset:0;background:var(--ink);opacity:var(--o)}}
-.tk.rn i::after{{background:var(--precip)}}
-.wa{{width:12px;height:12px;flex:none;margin-left:auto;align-self:center;color:var(--ink-dim)}}
-@media(max-width:560px){{.wg{{grid-template-columns:34px repeat(7,minmax(0,1fr));column-gap:6px}}.tk{{gap:1px}}.wh b{{font-size:1rem}}.wh em{{display:none}}.wa{{width:9px;height:9px}}.wh{{padding-left:4px}}}}
-.appr ul{{margin:0;padding-left:18px;font-size:13px}}
-.appr li{{margin:4px 0}}
-.btn-upd{{font-family:var(--mono);font-size:11px;font-weight:600;padding:3px 9px;border:1px solid var(--accent);color:var(--accent);background:transparent;border-radius:2px;cursor:pointer;letter-spacing:.02em}}
-.btn-upd:hover{{background:var(--accent);color:var(--card)}}
-dialog.upd-dlg{{border:1px solid var(--line);border-radius:4px;padding:0;max-width:440px;width:92vw;color:var(--ink);background:var(--card);box-shadow:0 20px 50px rgba(0,0,0,.28)}}
-dialog.upd-dlg::backdrop{{background:rgba(20,26,20,.45)}}
-dialog.upd-dlg form{{padding:18px 20px 16px}}
-dialog.upd-dlg h3{{font-family:var(--disp);font-size:15px;margin:0 0 8px;letter-spacing:-.01em}}
-dialog.upd-dlg p{{font-size:12.5px;color:var(--ink-dim);margin:0 0 10px;line-height:1.5}}
-dialog.upd-dlg textarea{{width:100%;font-family:var(--mono);font-size:11.5px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:2px;padding:8px;resize:vertical;line-height:1.4}}
-.upd-actions{{display:flex;gap:8px;margin-top:12px;justify-content:flex-end}}
-.upd-actions button{{font-size:12px;padding:6px 12px}}
-.upd-copied{{color:var(--go)!important;font-weight:600;text-align:right;margin:8px 0 0!important}}
-{f'.cimg{{background-image:url("{carta_uri}")}}' if carta_uri else ''}
-footer{{margin-top:36px;border-top:1px solid var(--line);padding-top:16px;font-size:12px;color:var(--ink-dim)}}
-footer h4{{font-family:var(--disp);font-size:11px;text-transform:uppercase;letter-spacing:.09em;margin:14px 0 5px;color:var(--ink)}}
-footer code{{font-family:var(--mono);font-size:11px;background:var(--card);padding:1px 4px;border:1px solid var(--line-soft)}}
-footer a{{color:var(--accent)}}
-/* --- piel cartel --- */
-body{{font-weight:400}}
-header.mast{{border-bottom:2px solid var(--ink);padding-bottom:16px}}
-.eyebrow{{display:inline-block;background:var(--or);color:var(--ink);padding:3px 9px;font-weight:600;letter-spacing:.12em;border:1.5px solid var(--ink)}}
-h1{{font-weight:800;text-transform:uppercase;font-size:clamp(1.8rem,5.2vw,3.2rem);letter-spacing:-.025em;line-height:.96;margin:.35em 0 .3em;max-width:30ch}}
-.sub{{font-size:.95rem;color:var(--ink);max-width:none}}
-.topinfo{{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;font-family:var(--mono);font-size:12px;color:var(--ink-dim);padding-bottom:12px;margin-bottom:10px;border-bottom:1px solid var(--line-soft)}}
-.topinfo b{{font-weight:500;color:var(--ink)}}
-.topinfo .btn-upd{{margin-left:auto}}
-.meta{{background:var(--mus);border:1.5px solid var(--ink);border-radius:2px;padding:9px 16px;margin-top:16px;gap:6px 22px;align-items:center;color:var(--ink)}}
-.meta b{{font-weight:500}}
-.controls{{border-bottom:none;padding:12px 0 8px}}
-.grp-l{{font-weight:600;color:var(--ink)}}
-button{{border-radius:2px;font-weight:600;padding:7px 14px;border:1.5px solid var(--ink);color:var(--ink)}}
-button.day,button.mod{{padding:6px 11px}}
-button:hover{{background:var(--mus)}}
-.day[aria-pressed="true"],.mod[aria-pressed="true"],.tab[aria-pressed="true"]{{background:var(--ink);color:var(--bg);border-color:var(--ink)}}
-.btn-upd{{font-weight:500;padding:3px 11px;background:var(--cream);color:var(--ink);border-color:var(--ink)}}
-.btn-upd:hover{{background:var(--ink);color:var(--bg)}}
-.tiles{{gap:2px;background:var(--ink);border:2px solid var(--ink);border-radius:2px}}
-.tile{{padding:14px 16px;background:var(--cream)}}
-.tile-l{{font-weight:600;letter-spacing:.09em;color:var(--ink)}}
-.tile-v{{font-weight:500;font-size:1.35rem}}
-.tile-v .u,.tile-v i,.tile-s{{color:var(--ink)}} .tile-s{{opacity:.75}}
-.tile[data-sev]::before{{left:0;top:14px;bottom:14px;width:3px;background:var(--ink)}}
-.tile[data-sev="cau"]::before{{background:repeating-linear-gradient(var(--ink) 0 3px,transparent 3px 6px)}}
-.tile[data-sev="no"]::before{{width:7px}}
-.tile[data-sev="no"] .tile-v{{font-weight:800}}
-.tt-box{{border-radius:2px}}
-.chart,.carta-fig,.panel,.wk{{border:2px solid var(--ink);border-radius:2px;background:var(--cream)}}
-.chart,.carta-fig{{padding:16px}}
-.panel{{padding:16px 20px}}
-.panel h4,.wk h4,.chart figcaption,.carta-fig figcaption{{font-weight:800;text-transform:uppercase;letter-spacing:.07em;color:var(--ink)}}
-.chart figcaption{{font-size:11.5px;font-weight:600;text-transform:none;letter-spacing:0}}
-.panels>.panel:nth-child(1){{background:var(--sage)}}
-.panels>.panel.appr{{background:var(--ink);color:#fff}}
-.panel.appr h4{{color:#fff}}
-.carta-fig{{background:var(--sage)}}
-.wk{{padding:18px 20px 20px;background:var(--sage)}}
-.chart svg{{border:1.5px solid var(--ink);border-radius:0}}
-.cimg{{background-color:#efebe0;border:1.5px solid var(--ink);border-radius:0;filter:grayscale(1) contrast(1.05)}}
-.cf-src,.fine,.row3 .k{{color:var(--ink)}}
-.pill{{border-radius:2px;padding:2px 9px;font-weight:600;color:var(--ink);border:1.5px solid var(--ink);background:var(--cream)}}
-.pill[data-sev]{{color:var(--ink)}}
-.pill[data-sev="go"]{{background:var(--sage)}}
-.pill[data-sev="cau"]{{background:var(--mus)}}
-.pill[data-sev="no"]{{background:var(--or)}}
-table.wt th{{color:var(--ink);border-bottom:2px solid var(--ink)}}
-table.wt td{{border-bottom:1px solid var(--line-soft)}}
-table.wt td.alt{{color:var(--ink)}}
-table.wt td.neg{{text-decoration:underline;text-underline-offset:3px}}
-.wh{{border-left:2px solid var(--ink)}}
-.wh small{{color:var(--ink);font-weight:600}}
-.wh b{{font-family:var(--mono)}}
-.wg .lb{{color:var(--ink);font-weight:600}}
-.tk i{{background:#1c1c1a1f}}
-.tk.rn i{{height:8px}}
-.tk.cd i::after{{background:#2f6fb0}}
-.tk.rn i::after{{background:#2f8a5a}}
-.tk.wn i::after{{background:#e0a800}}
-dialog.upd-dlg{{border:2px solid var(--ink);border-radius:2px;box-shadow:none;background:var(--mus)}}
-dialog.upd-dlg p{{color:var(--ink)}}
-dialog.upd-dlg textarea{{border-radius:2px;background:var(--cream);border-color:var(--ink)}}
-.upd-copied{{color:var(--ink)!important}}
-footer{{border-top:2px solid var(--ink)}}
-footer a,.cf-src a{{color:var(--ink);text-decoration:underline;text-underline-offset:2px}}
-footer code{{border-radius:2px;background:var(--cream);border-color:var(--ink)}}
-.eyebrow,.sub{{position:relative}}
-/* Apreciación del día: tarjeta destacada bajo los 7 días */
-.ap{{margin:14px 0 0;border:2px solid var(--ink);border-radius:2px;background:var(--ink);color:#fff;box-shadow:6px 6px 0 var(--or)}}
-.ap-h{{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:18px 22px 14px;border-bottom:1.5px solid #ffffff33}}
-.ap-eye{{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.14em;color:var(--mus)}}
-.ap-h h3{{margin:2px 0 0;font-size:clamp(1.15rem,2.6vw,1.5rem);font-weight:800;letter-spacing:-.01em;line-height:1.2}}
-.ap-h h3 small{{font-family:var(--mono);font-size:.7rem;font-weight:400;opacity:.65;margin-left:6px;vertical-align:middle}}
-.ap-ver{{flex:none;font-weight:800;font-size:clamp(.95rem,2.2vw,1.2rem);letter-spacing:.06em;padding:8px 16px;border:2px solid #fff;color:var(--ink);background:var(--cream)}}
-.ap-ver[data-sev="go"]{{background:#7fc8a9}} .ap-ver[data-sev="cau"]{{background:var(--mus)}} .ap-ver[data-sev="no"]{{background:var(--or)}}
-.ap-grid{{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:#ffffff26}}
-.ap-row{{position:relative;display:grid;grid-template-columns:34px 1fr auto;grid-template-areas:"ic l chip" "ic v v" "ic t t";column-gap:12px;padding:14px 20px 14px 18px;background:var(--ink)}}
-.ap-row::before{{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;background:#7fc8a9}}
-.ap-row[data-sev="cau"]::before{{background:var(--mus)}} .ap-row[data-sev="no"]::before{{background:var(--or)}}
-.ap-row:first-child,.ap-row:nth-child(2){{background:#262622}}
-.ap-row:last-child{{grid-column:1/-1}}
-.ap-ic{{grid-area:ic;width:28px;height:28px;margin-top:2px;color:var(--mus)}}
-.ap-l{{grid-area:l;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;opacity:.8;align-self:center}}
-.ap-v{{grid-area:v;font-family:var(--mono);font-size:1.75rem;font-weight:500;line-height:1.15;margin:2px 0 3px;display:flex;align-items:baseline;gap:2px}}
-.ap-v .u{{font-size:.8rem;opacity:.7;margin-left:4px}} .ap-v i{{font-style:normal;opacity:.5;margin:0 2px}}
-.ap-v .warr{{width:20px;height:20px;align-self:center;margin-right:6px;stroke:#fff;stroke-width:1.6;fill:none;stroke-linecap:round;stroke-linejoin:round}}
-.ap-chip{{grid-area:chip;align-self:center;font-size:10.5px;font-weight:800;letter-spacing:.08em;padding:3px 9px;color:var(--ink);background:#7fc8a9}}
-.ap-chip[data-sev="cau"]{{background:var(--mus)}} .ap-chip[data-sev="no"]{{background:var(--or)}}
-.ap-t{{grid-area:t;margin:0;font-size:12.5px;line-height:1.45;opacity:.85}}
-.ap-k{{display:block;font-family:var(--mono);font-size:11px;opacity:.7;margin-top:3px}}
-.ap-k+.ap-k{{margin-top:0}}
-.ap-agree{{font-size:12px;opacity:.75;margin-top:4px}}
-.ap-win{{grid-column:2/-1;position:relative;height:22px;margin-top:10px;border-top:1.5px solid #ffffff55}}
-.ap-win span{{position:absolute;top:-5px;height:9px;background:var(--or);border:1.5px solid #fff}}
-.ap-win b{{position:absolute;top:8px;transform:translateX(-50%);font-family:var(--mono);font-size:10px;font-weight:400;opacity:.6}}
-.ap-syn{{margin:0;padding:12px 22px 16px;font-size:12.5px;opacity:.75;border-top:1.5px solid #ffffff33}}
-@media(max-width:640px){{.ap-grid{{grid-template-columns:1fr}}.ap-row:nth-child(2){{background:var(--ink)}}.ap-h{{flex-direction:column;align-items:flex-start}}.ap{{box-shadow:4px 4px 0 var(--or)}}}}
-@media (prefers-reduced-motion:reduce){{*{{transition:none!important}}}}
+{css}
 </style>
 
-<div class="wrap">
-<header class="mast">
-  <div class="topinfo">
-    <span>Emitido <b>{emitido}</b></span>
-    <span>Fuente <b>Open-Meteo · GFS (NCEP) / ICON (DWD)</b></span>
-    {upd_btn}
+<header class="hero" id="hero" data-sky="{sky_key(first_models)}">
+  {bgs}
+  <div class="top">
+    <button type="button" class="burger" id="btnMenu" aria-label="Menú"><i></i><i></i><i></i></button>
+    <div class="stamp"><b>Emitido {emit_d} · {emit_h}</b><span>Open-Meteo · GFS + ICON</span></div>
   </div>
-  <h1>Pronóstico para Vuelo a Vela — Región Metropolitana</h1>
-  <p class="sub">Sondeo derivado de modelo numérico para cuatro sitios de parapente, en el formato del boletín que la Dirección Meteorológica de Chile emitía con la radiosonda de Santo Domingo. Modelo <b>GFS</b> o <b>ICON</b> a elección.</p>
+  <div class="hero-b">
+    <p class="kicker">Pronóstico para vuelo a vela</p>
+    {titles}
+    {infos}
+    <div class="pick">
+      <label><span>Despegue</span><select data-site-pick>{options}</select></label>
+      <a class="round" href="#semana" aria-label="Ver el pronóstico">{ui_ico("down")}</a>
+    </div>
+    {chips}
+  </div>
 </header>
 
-{weeks}
+<main class="sheet">
+  <nav class="dock" aria-label="Despegue y día">
+    <select data-site-pick aria-label="Despegue">{options}</select>
+    {chips}
+  </nav>
+  <div class="narrow">
+    <div id="semana" class="anchor">{weeks}</div>
+    <div id="apreciacion" class="anchor">{apprs}</div>
+  </div>
+  <div id="detalle" class="anchor">
+    <h2 class="sec">Detalle por modelo</h2>
+    <div class="seg">{modbtns}</div>
+    {panels}
+  </div>
+  <footer>
+    <details><summary>Modelos</summary>
+    <p><b>GFS</b> (NCEP, ~13 km) trae capa límite convectiva e índice de levantamiento (LI) nativos. <b>ICON</b> (DWD, ~13 km global) no publica esos campos en Open-Meteo: el techo se calcula aquí por el <b>método del índice térmico</b> (adiabática seca desde la superficie hasta cortar el perfil del entorno) y el LI se marca <b>n/d</b> — el riesgo de sobredesarrollo con ICON se evalúa sólo con CAPE y nubosidad media. Muchos pilotos encuentran ICON mejor en la cordillera de Santiago porque resuelve mejor la inversión de subsidencia; conviene contrastar los dos.</p></details>
+    <details><summary>Método</summary>
+    <p>Perfil vertical horario del modelo (temperatura, humedad, viento y altura geopotencial en 925→300 hPa) más radiación y CAPE, vía Open-Meteo. <b>Techo</b> = altura de la capa límite; <b>base de nube</b> = nivel de condensación por convección (Espy); <b>velocidad vertical</b> = w* estimado del flujo de calor sensible y la profundidad de la capa límite; <b>ascenso neto útil</b> ≈ 0,8·w* − 1 m/s; <b>viento en superficie</b> = viento y rachas a 10 m del modelo en la franja 10–19 h. Son estimaciones, no observaciones.</p></details>
+    <details><summary>Limitaciones</summary>
+    <p>~13 km + interpolación suaviza el relieve andino: la elevación del modelo no coincide con el despegue real y las brisas de valle, convergencias y efecto foehn locales no se resuelven. {foot_lim}</p></details>
+    <details><summary>Fuentes</summary>
+    <p>Pronóstico: <a href="https://open-meteo.com/">Open-Meteo</a> (GFS/NCEP, ICON/DWD). Carta sinóptica de superficie: <a href="{CARTA_PAGE}">Servicio Meteorológico de la Armada de Chile</a>. Archivo histórico del sondeo 85586: <a href="https://weather.uwyo.edu/">U. de Wyoming</a>, <a href="https://www.ncei.noaa.gov/products/weather-balloon/integrated-global-radiosonde-archive">NOAA IGRA v2</a>. Formato de referencia: boletín «Pronóstico para Vuelo a Vela» de la <a href="https://www.meteochile.gob.cl/">DMC</a>. Fotos: <a href="https://unsplash.com/es/s/fotos/clouds-storms">Unsplash</a>.</p></details>
+  </footer>
+</main>
 
-{apprs}
-
+<dialog class="menu" id="menu">
+  <nav>
+    <a href="#hero">Inicio</a>
+    <a href="#semana">Próximos 7 días</a>
+    <a href="#apreciacion">Apreciación del día</a>
+    <a href="#detalle">Detalle por modelo</a>
+    {upd_btn}
+    <button type="button" class="close">Cerrar</button>
+  </nav>
+</dialog>
 {upd_dlg}
 
-<div class="controls">
-  <span class="grp-l">Sitio</span><div class="tabs">{tabs}</div>
-  <span class="grp-l">Día</span><div class="days">{daybtns}</div>
-  <span class="grp-l">Modelo</span><div class="mods">{modbtns}</div>
-</div>
-
-{panels}
-
-<footer>
-  <h4>Modelos</h4>
-  <p><b>GFS</b> (NCEP, ~13 km) trae capa límite convectiva e índice de levantamiento (LI) nativos. <b>ICON</b> (DWD, ~13 km global) no publica esos campos en Open-Meteo: el techo se calcula aquí por el <b>método del índice térmico</b> (adiabática seca desde la superficie hasta cortar el perfil del entorno) y el LI se marca <b>n/d</b> — el riesgo de sobredesarrollo con ICON se evalúa sólo con CAPE y nubosidad media. Muchos pilotos encuentran ICON mejor en la cordillera de Santiago porque resuelve mejor la inversión de subsidencia; conviene contrastar los dos. Añadir un tercer modelo (p. ej. ECMWF IFS, <code>ecmwf_ifs025</code>) es una línea en <code>MODELS</code>.</p>
-  <h4>Método</h4>
-  <p>Perfil vertical horario del modelo (temperatura, humedad, viento y altura geopotencial en 925→300 hPa) más radiación y CAPE, vía Open-Meteo. <b>Techo</b> = altura de la capa límite; <b>base de nube</b> = nivel de condensación por convección (Espy); <b>velocidad vertical</b> = w* estimado del flujo de calor sensible y la profundidad de la capa límite; <b>ascenso neto útil</b> ≈ 0,8·w* − 1 m/s; <b>penetración</b> según el viento medio entre 1500 y 3500 m; <b>viento en superficie</b> = viento y rachas a 10 m del modelo (<code>wind_gusts_10m</code>) en la franja 10–19 h, con el factor de racha (racha ÷ media). Son estimaciones, no observaciones.</p>
-  <p>La pestaña <b>hoy</b> es la salida del modelo para la corrida más reciente (no un análisis con datos observados): sirve para contrastar el pronóstico con lo que efectivamente viste en el aire y calibrar cuánto fiarte de cada modelo en cada sitio.</p>
-  <h4>Limitaciones</h4>
-  <p>~13 km + interpolación suaviza el relieve andino: la elevación del modelo no coincide con el despegue real y las brisas de valle, convergencias y efecto foehn locales no se resuelven. {foot_lim}</p>
-  {foot_daily}
-  <h4>Fuentes</h4>
-  <p>Pronóstico: <a href="https://open-meteo.com/">Open-Meteo</a> (GFS/NCEP, ICON/DWD). Carta sinóptica de superficie: <a href="{CARTA_PAGE}">Servicio Meteorológico de la Armada de Chile</a> (directemar). Archivo histórico del sondeo 85586: <a href="https://weather.uwyo.edu/">U. de Wyoming</a>, <a href="https://www.ncei.noaa.gov/products/weather-balloon/integrated-global-radiosonde-archive">NOAA IGRA v2</a>. Formato de referencia: boletín "Pronóstico para Vuelo a Vela" de la <a href="https://www.meteochile.gob.cl/">DMC</a>.</p>
-</footer>
-</div>
-
 <script>
-(function(){{
-  var wrap=document.querySelector('.wrap'), sel={{site:'0',day:'0',mod:'0'}};
-  function apply(){{
-    wrap.querySelectorAll('.wk').forEach(function(el){{ el.hidden = el.dataset.site!==sel.site; }});
-    wrap.querySelectorAll('.ap').forEach(function(el){{
-      el.hidden = el.id!=='ap-'+sel.site+'-'+sel.day;
-    }});
-    wrap.querySelectorAll('.site').forEach(function(el){{
-      el.hidden = el.id!=='site-'+sel.site+'-'+sel.day+'-'+sel.mod;
-    }});
-  }}
-  wrap.querySelectorAll('button[data-k]').forEach(function(b){{
-    b.addEventListener('click',function(){{
-      var k=b.dataset.k;
-      wrap.querySelectorAll('button[data-k="'+k+'"]').forEach(function(x){{x.removeAttribute('aria-pressed')}});
-      b.setAttribute('aria-pressed','true'); sel[k]=b.dataset.v; apply();
-    }});
-  }});
-  apply();
-
-  var dlg=document.getElementById('dlgUpdate'), btnU=document.getElementById('btnUpdate');
-  if(btnU && dlg && typeof dlg.showModal==='function'){{
-    btnU.addEventListener('click',function(){{ dlg.showModal(); }});
-    var updCopy=document.getElementById('updCopy'), updMsg=document.getElementById('updMsg'), updCopied=document.getElementById('updCopied');
-    updCopy.addEventListener('click',function(){{
-      updMsg.focus(); updMsg.select();
-      function ok(){{ updCopied.hidden=false; setTimeout(function(){{ updCopied.hidden=true; }},2000); }}
-      if(navigator.clipboard && navigator.clipboard.writeText){{
-        navigator.clipboard.writeText(updMsg.value).then(ok).catch(function(){{ try{{ document.execCommand('copy'); ok(); }}catch(e){{}} }});
-      }} else {{
-        try{{ document.execCommand('copy'); ok(); }}catch(e){{}}
-      }}
-    }});
-  }} else if(btnU){{
-    btnU.hidden = true;
-  }}
-}})();
+{js}
 </script>'''
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(tpl, encoding="utf-8")

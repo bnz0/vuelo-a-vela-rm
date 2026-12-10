@@ -79,3 +79,8 @@ Ajustar a los despegues exactos que uses.
   límite); `techo` = altura de capa límite; `base` = LCL (Espy). Son estimaciones.
 - Confirmar con la DMC (consultas@meteochile.gob.cl) si la suspensión de la sonda es
   temporal o definitiva.
+
+## Interfaz
+
+Pensada primero para teléfono. Estilos y comportamiento en `ui/style.css` y `ui/app.js` (se incrustan al generar).
+Las fotos de fondo (`img/`, de Unsplash) cambian según el día: `storm`, `cloudy` o `clear`.
