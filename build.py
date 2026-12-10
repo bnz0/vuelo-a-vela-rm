@@ -659,66 +659,117 @@ def ap_row(icon, label, value, chip, text, extra=""):
             f'<span class="ap-chip" data-sev="{sev}">{esc(w)}</span>'
             f'<p class="ap-t">{text}</p>{extra}</div>')
 
-def render_appr(a, i, j, m, daylabel):
-    v, vs = a["verdict"]
+SEV = {"go": 0, "cau": 1, "no": 2}
+
+def render_appr(models, i, j, daylabel):
+    """Una sola apreciación con todos los modelos: en riesgos manda el más desfavorable,
+    techo e intensidad se promedian y la ventana es la franja en que coinciden."""
+    def worst(get, num=lambda a: 0):
+        return max(models, key=lambda a: (SEV.get(get(a)[1], -1), num(a)))
+    def avg(key):
+        return sum(a[key] for a in models) / len(models)
+    def each(fmt):
+        return " · ".join(f'{a["mlabel"]} {fmt(a)}' for a in models)
+    def kmodels(fmt):
+        return f' <span class="ap-k">{esc(each(fmt))}</span>'
+
+    # veredicto: el más conservador
+    vm = worst(lambda a: a["verdict"])
+    v, vs = vm["verdict"]
+    if len({a["verdict"][0] for a in models}) == 1:
+        agree = "Los modelos coinciden"
+    else:
+        agree = "Modelos difieren: " + each(lambda a: a["verdict"][0].lower())
     # 1 · lluvia
-    if a["rain_prob"] is not None:
-        rv = f'{a["rain_prob"]:.0f}<span class="u">%</span>'
-        rt = f'Probabilidad máx. 10–19 h · {a["rain_day"]:.1f} mm en el día'
+    rm = worst(lambda a: a["rain"], lambda a: a["rain_prob"] or 0)
+    probs = [a["rain_prob"] for a in models if a["rain_prob"] is not None]
+    mm = max(a["rain_day"] for a in models)
+    if probs:
+        rv = f'{max(probs):.0f}<span class="u">%</span>'
+        rt = f'Probabilidad máx. 10–19 h · hasta {mm:.1f} mm en el día'
     else:
-        rv = f'{a["rain_day"]:.1f}<span class="u">mm</span>'
-        rt = 'Total del día (el modelo no entrega probabilidad)'
-    if a["rain_hrs"]:
-        rt += f' · {a["rain_hrs"]} h con lluvia en la franja de vuelo'
+        rv = f'{mm:.1f}<span class="u">mm</span>'
+        rt = 'Total del día (sin dato de probabilidad)'
+    hrs = max(a["rain_hrs"] for a in models)
+    if hrs:
+        rt += f' · hasta {hrs} h con lluvia en la franja de vuelo'
+    rt += kmodels(lambda a: (f'{a["rain_prob"]:.0f}% / ' if a["rain_prob"] is not None else "") + f'{a["rain_day"]:.1f} mm')
     # 2 · tormentas
-    od_w, od_s, od_t = a["overdev"]
-    li = "n/d" if a["li"] is None else f'{a["li"]:.1f}'
-    sv = f'{a["cape_day"]:.0f}<span class="u">J/kg</span>'
-    st = f'{esc(od_t)} <span class="ap-k">CAPE máx · LI {li}</span>'
-    # 3 · viento despegue / tope
-    if a["gust_max"] is not None:
-        wv = f'{round(a["w10_bar"])}<i>/</i>{round(a["gust_max"])}<span class="u">km/h</span>'
-        wt = f'Media / racha máx ({a["gust_hour"]:02d} h) a 10 m · {esc(a["surf"][2])}'
+    om = worst(lambda a: a["overdev"], lambda a: a["cape_day"])
+    od_w, od_s, od_t = om["overdev"]
+    sv = f'{max(a["cape_day"] for a in models):.0f}<span class="u">J/kg</span>'
+    li = next((a["li"] for a in models if a["li"] is not None), None)
+    st = esc(od_t) + kmodels(lambda a: f'CAPE {a["cape_day"]:.0f}') + (
+        "" if li is None else f' <span class="ap-k">LI {li:.1f}</span>')
+    # 3 · viento en despegue
+    gm = [a for a in models if a["gust_max"] is not None]
+    sm = worst(lambda a: a["surf"], lambda a: a["gust_max"] or 0)
+    if gm:
+        g = max(gm, key=lambda a: a["gust_max"])
+        wv = f'{round(max(a["w10_bar"] for a in gm))}<i>/</i>{round(g["gust_max"])}<span class="u">km/h</span>'
+        wt = f'Media / racha máx ({g["gust_hour"]:02d} h) a 10 m · {esc(sm["surf"][2])}'
+        wt += kmodels(lambda a: "sin rachas" if a["gust_max"] is None else f'{round(a["w10_bar"])}/{round(a["gust_max"])}')
     else:
-        wv, wt = "n/d", esc(a["surf"][2])
-    tv = (f'{wind_arrow(a["wtop_dir"])}{round(a["wtop"])}<span class="u">km/h</span>')
-    tt = (f'Del {deg_to_card(a["wtop_dir"])} a ~{round(a["ceiling"], -2):.0f} m (14 h) · '
-          f'penetración {a["wtop_rate"][0].lower()}')
+        wv, wt = "n/d", esc(sm["surf"][2])
+    # viento en el tope de la térmica
+    tm = max(models, key=lambda a: a["wtop"])
+    tv = f'{wind_arrow(tm["wtop_dir"])}{round(tm["wtop"])}<span class="u">km/h</span>'
+    tt = (f'Del {deg_to_card(tm["wtop_dir"])} a ~{round(tm["ceiling"], -2):.0f} m (14 h) · '
+          f'penetración {tm["wtop_rate"][0].lower()}')
+    tt += kmodels(lambda a: f'{round(a["wtop"])} del {deg_to_card(a["wtop_dir"])}')
     # 4 · techo
-    cv = f'{round(a["ceiling"], -1):.0f}<span class="u">m</span>'
-    ct = (f'+{round(a["band"], -1):.0f} m sobre el despegue · '
-          + (f'cúmulos, base ~{round(a["lcl_min"], -1):.0f} m' if a["cumulus"] else 'térmica azul'))
-    cchip = ("ALTO", "go") if a["band"] >= 900 else ("MEDIO", "cau") if a["band"] >= 400 else ("BAJO", "no")
+    ceil, band = avg("ceiling"), avg("band")
+    cv = f'{round(ceil, -1):.0f}<span class="u">m</span>'
+    cu = [a for a in models if a["cumulus"]]
+    nub = f'cúmulos, base ~{round(min(a["lcl_min"] for a in cu), -1):.0f} m' if cu else 'térmica azul'
+    ct = f'Promedio · +{round(band, -1):.0f} m sobre el despegue · {nub}'
+    ct += kmodels(lambda a: f'{round(a["ceiling"], -1):.0f} m')
+    cchip = ("ALTO", "go") if band >= 900 else ("MEDIO", "cau") if band >= 400 else ("BAJO", "no")
     # 5 · intensidad
-    iv = f'{a["wbar"]:.1f}<span class="u">m/s</span>'
-    it = f'Media horas centrales · máx ~{a["wmax"]:.1f} · neto útil ~{a["netto_bar"]:.1f} m/s'
-    # 6 · ventana
-    if a["win"]:
-        h0, h1 = a["win"]; dur = h1 - h0
+    wbar = avg("wbar")
+    therm = ("FUERTE", "go") if wbar >= 2.2 else ("MODERADA", "go") if wbar >= 1.4 else ("DÉBIL", "cau") if wbar >= 0.8 else ("MUY DÉBIL", "no")
+    iv = f'{wbar:.1f}<span class="u">m/s</span>'
+    it = f'Promedio horas centrales · máx ~{avg("wmax"):.1f} · neto útil ~{avg("netto_bar"):.1f} m/s'
+    it += kmodels(lambda a: f'{a["wbar"]:.1f}')
+    # 6 · ventana: franja en que coinciden los modelos
+    wins = [a["win"] for a in models]
+    h0 = max(w[0] for w in wins) if all(wins) else 0
+    h1 = min(w[1] for w in wins) if all(wins) else 0
+    por_modelo = kmodels(lambda a: f'{a["win"][0]:02d}–{a["win"][1]:02d} h' if a["win"] else "sin ventana")
+    bar = ""
+    if h1 > h0:
+        dur = h1 - h0
         wnv = f'{h0:02d}<i>–</i>{h1:02d}<span class="u">h</span>'
-        wnt = f'{dur} h de térmica utilizable'
+        wnt = f'{dur} h de térmica en que coinciden los modelos' + por_modelo
         wchip = ("AMPLIA", "go") if dur >= 6 else ("CORTA", "cau") if dur >= 3 else ("MÍNIMA", "no")
-        # barra 8–21 h
         lo, hi = 8, 21
         bar = (f'<div class="ap-win"><span style="left:{(h0-lo)/(hi-lo)*100:.1f}%;'
                f'width:{dur/(hi-lo)*100:.1f}%"></span>'
                + "".join(f'<b style="left:{(x-lo)/(hi-lo)*100:.1f}%">{x}</b>' for x in (9, 12, 15, 18)) + '</div>')
+    elif any(wins):
+        wnv, wnt, wchip = "—", "Los modelos no coinciden en una franja" + por_modelo, ("DUDOSA", "cau")
     else:
-        wnv, wnt, wchip, bar = "—", "Sin ventana térmica", ("SIN VENTANA", "no"), ""
+        wnv, wnt, wchip = "—", "Sin ventana térmica", ("SIN VENTANA", "no")
     rows = "".join([
-        ap_row("rain", "Lluvia", rv, a["rain"], rt),
+        ap_row("rain", "Lluvia", rv, rm["rain"], rt),
         ap_row("storm", "Tormentas", sv, (od_w, od_s), st),
-        ap_row("wind", "Viento en despegue", wv, (a["surf"][0], a["surf"][1] or "cau"), wt),
-        ap_row("wind", "Viento en tope de térmica", tv, a["wtop_rate"], tt),
+        ap_row("wind", "Viento en despegue", wv, (sm["surf"][0], sm["surf"][1] or "cau"), wt),
+        ap_row("wind", "Viento en tope de térmica", tv, tm["wtop_rate"], tt),
         ap_row("top", "Techo del día", cv, cchip, ct),
-        ap_row("therm", "Intensidad de térmicas", iv, a["therm"], it),
+        ap_row("therm", "Intensidad de térmicas", iv, therm, it),
         ap_row("clock", "Ventana de vuelo", wnv, wchip, wnt, bar),
     ])
-    syn = esc(a["synop"][0]) if a["synop"] else ""
-    hidden = "" if (i == 0 and j == 0 and m == 0) else " hidden"
-    return (f'<section class="ap" id="ap-{i}-{j}-{m}"{hidden}>'
+    syns = {}
+    for a in models:
+        if a["synop"]:
+            syns.setdefault(a["synop"][0], []).append(a["mlabel"])
+    syn = " ".join(esc(t) if len(syns) == 1 else f'{esc("/".join(ms))}: {esc(t)}' for t, ms in syns.items())
+    hidden = "" if (i == 0 and j == 0) else " hidden"
+    mlabels = " + ".join(a["mlabel"] for a in models)
+    return (f'<section class="ap" id="ap-{i}-{j}"{hidden}>'
             f'<header class="ap-h"><div><div class="ap-eye">Apreciación del día</div>'
-            f'<h3>{esc(a["name"])} · {esc(daylabel)} <small>{esc(a["mlabel"])}</small></h3></div>'
+            f'<h3>{esc(models[0]["name"])} · {esc(daylabel)} <small>{esc(mlabels)}</small></h3>'
+            f'<div class="ap-agree">{esc(agree)}</div></div>'
             f'<div class="ap-ver" data-sev="{vs}">{esc(v)}</div></header>'
             f'<div class="ap-grid">{rows}</div>'
             f'<p class="ap-syn">{syn}</p></section>')
@@ -834,8 +885,7 @@ def main():
         for j, day in enumerate(DAYS):
             dd = datetime.date.fromisoformat(day)
             dl = ("hoy " if j == 0 else "") + f'{WD[dd.weekday()]} {dd.day:02d}-{MES[dd.month-1]}'
-            for n, md in enumerate(MODELS):
-                apprs += render_appr(data[(s[0], day, md[0])], i, j, n, dl)
+            apprs += render_appr([data[(s[0], day, md[0])] for md in MODELS], i, j, dl)
 
     panels = ""
     for i, s in enumerate(SITES):
@@ -1094,7 +1144,9 @@ footer code{{border-radius:2px;background:var(--cream);border-color:var(--ink)}}
 .ap-chip{{grid-area:chip;align-self:center;font-size:10.5px;font-weight:800;letter-spacing:.08em;padding:3px 9px;color:var(--ink);background:#7fc8a9}}
 .ap-chip[data-sev="cau"]{{background:var(--mus)}} .ap-chip[data-sev="no"]{{background:var(--or)}}
 .ap-t{{grid-area:t;margin:0;font-size:12.5px;line-height:1.45;opacity:.85}}
-.ap-k{{font-family:var(--mono);font-size:11px;opacity:.7;white-space:nowrap}}
+.ap-k{{display:block;font-family:var(--mono);font-size:11px;opacity:.7;margin-top:3px}}
+.ap-k+.ap-k{{margin-top:0}}
+.ap-agree{{font-size:12px;opacity:.75;margin-top:4px}}
 .ap-win{{grid-column:2/-1;position:relative;height:22px;margin-top:10px;border-top:1.5px solid #ffffff55}}
 .ap-win span{{position:absolute;top:-5px;height:9px;background:var(--or);border:1.5px solid #fff}}
 .ap-win b{{position:absolute;top:8px;transform:translateX(-50%);font-family:var(--mono);font-size:10px;font-weight:400;opacity:.6}}
@@ -1148,7 +1200,7 @@ footer code{{border-radius:2px;background:var(--cream);border-color:var(--ink)}}
   function apply(){{
     wrap.querySelectorAll('.wk').forEach(function(el){{ el.hidden = el.dataset.site!==sel.site; }});
     wrap.querySelectorAll('.ap').forEach(function(el){{
-      el.hidden = el.id!=='ap-'+sel.site+'-'+sel.day+'-'+sel.mod;
+      el.hidden = el.id!=='ap-'+sel.site+'-'+sel.day;
     }});
     wrap.querySelectorAll('.site').forEach(function(el){{
       el.hidden = el.id!=='site-'+sel.site+'-'+sel.day+'-'+sel.mod;
