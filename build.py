@@ -420,6 +420,7 @@ def analyse(site, day, model):
     score += 2 if wmean < 15 else 1 if wmean < 25 else 0
     score -= 2 if overdev[1] == "no" else 0
     score -= 2 if surf[1] == "no" else 1 if surf[1] == "cau" else 0
+    score -= 2 if rain_day > 1.0 else 0          # más de 1 mm en el día
     verdict = ("VOLABLE", "go") if score >= 5 else ("MARGINAL", "cau") if score >= 3 else ("POCO VOLABLE", "no")
 
     return dict(skey=skey, name=name, note=note, elev_real=elev_real, elev_model=elev,
@@ -551,7 +552,8 @@ def esc(s): return html.escape(str(s))
 HELP = {
  "veredicto": "Síntesis VOLABLE / MARGINAL / POCO VOLABLE a partir de un puntaje: suma por "
    "velocidad vertical (w*), por ancho de la banda de trabajo y por viento suave en cota; "
-   "resta por sobredesarrollo alto y por viento de superficie fuerte o muy racheado.",
+   "resta por sobredesarrollo alto, por lluvia de más de 1 mm en el día y por viento de superficie "
+   "fuerte o muy racheado.",
  "despegue": "Temperatura y humedad del aire a 2 m que el modelo pronostica para el día "
    "seleccionado: máxima / mínima, hora de la máxima, rango de humedad relativa y punto de rocío "
    "al mediodía. Referencia para vestimenta, densidad del aire y margen hasta la saturación.",
