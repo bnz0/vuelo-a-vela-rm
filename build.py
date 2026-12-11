@@ -524,7 +524,11 @@ def svg_chart(a):
                 bh = min(pt["pr"] * pr_k, ph * 0.5)
                 p.append(f'<rect x="{X(pt["h"])-2.2:.1f}" y="{base_y-bh:.1f}" width="4.4" height="{bh:.1f}" '
                          f'fill="var(--precip)"/>')
-        p.append(f'<text x="{ml+4}" y="{base_y-4:.1f}" class="ct" fill="var(--precip)">lluvia {pr_max:.1f} mm/h máx</text>')
+        lbl = f"lluvia {pr_max:.1f} mm/h máx"
+        pw_ = len(lbl) * 5.9 + 28
+        p.append(f'<g class="rain-pill"><rect x="{ml+6}" y="{base_y-30:.1f}" width="{pw_:.0f}" height="20" rx="10"/>'
+                 f'<circle cx="{ml+18}" cy="{base_y-20:.1f}" r="3.3"/>'
+                 f'<text x="{ml+26}" y="{base_y-16.2:.1f}">{lbl}</text></g>')
 
     p.append(f'<text x="{ml}" y="12" class="cl">Altitud m MSL</text>')
     p.append(f'<text x="{ml+pw}" y="12" text-anchor="end" class="cl">Nube: más tono = más cobertura</text>')

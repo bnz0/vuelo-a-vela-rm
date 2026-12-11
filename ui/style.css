@@ -209,11 +209,17 @@ dialog.mapdlg{margin:auto auto calc(env(safe-area-inset-bottom,0px) + 8px);width
 .map-note{margin:12px 0 8px;font-size:12.5px;color:var(--ink-dim)}
 #mapExt{font-size:13px;font-weight:600}
 
-/* curva térmica: fondo claro y nubes en grises (más oscuro = más cobertura), como un meteograma */
+/* curva térmica: sólo la zona del gráfico va invertida (fondo claro y nubes en grises, como un meteograma);
+   el marco, los ejes y la leyenda conservan los colores oscuros del resto de los widgets */
 .chart{
-  --ink:#1b1e16; --ink-dim:#555a4b; --line:#00000026; background:#f6f6f0; color:var(--ink);
-  --ct-bg:#f6f6f0; --ct-ink:#3a3e32; --sky-hi:#ffffff; --sky-lo:#f8f8f3; --grid:#2b2f2459;
+  --sky-hi:#ffffff; --sky-lo:#f8f8f3; --grid:#2b2f2459;
   --terrain:#aaa180; --terrain-edge:#4a4430; --band:#f08a3a59; --top-line:#d4501a; --lcl-line:#1f55b5;
   --cloud:#2c3036; --day:#f1f6d4; --precip:#1f57e6;
 }
-.chart svg{box-shadow:inset 0 0 0 1px #0000001f}
+.rain-pill rect{fill:#1d2916}
+.rain-pill circle{fill:#5b8cff}
+.rain-pill text{fill:#e4f2b4;font-family:var(--sans);font-size:10.5px;font-weight:600}
+.cc-key{padding:2px 7px;border-radius:6px;background:#f6f6f0;color:#2b2f24}
+.legend .sw-lcl{border-top-color:#8fb0ff}
+.legend .sw-precip{background:#5b8cff}
+.legend .sw-band{background:#f3c9a0}
