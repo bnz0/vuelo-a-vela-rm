@@ -1,6 +1,6 @@
 (function(){
-  var sel={site:'0',day:'0',mod:'0'};
   var hero=document.getElementById('hero');
+  var sel={site:hero.dataset.def||'0',day:'0',mod:'0'};
   function all(q){ return Array.prototype.slice.call(document.querySelectorAll(q)); }
 
   function apply(){
@@ -28,6 +28,53 @@
     all('button.tt.open').forEach(function(o){ if(o!==t) o.classList.remove('open'); });
     if(t) t.classList.toggle('open');
   });
+
+  // mapa del punto de pronóstico (Leaflet + OpenStreetMap; en el Artifact sólo enlace externo)
+  var mapDlg=document.getElementById('mapDlg'), mapEl=document.getElementById('map'), map=null, layer=null;
+  var MAPDATA=JSON.parse(document.getElementById('mapdata').textContent);
+  var LCSS='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', LJS='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+  function loadLeaflet(cb){
+    if(window.L) return cb();
+    var l=document.createElement('link'); l.rel='stylesheet'; l.href=LCSS;
+    l.integrity='sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='; l.crossOrigin=''; document.head.appendChild(l);
+    var s=document.createElement('script'); s.src=LJS;
+    s.integrity='sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='; s.crossOrigin=''; s.onload=cb;
+    s.onerror=function(){ mapEl.textContent='No se pudo cargar el mapa. Usa el enlace de abajo.'; };
+    document.head.appendChild(s);
+  }
+  function pin(cls,txt){ return L.divIcon({className:'',html:'<span class="pin '+cls+'">'+txt+'</span>',iconSize:null}); }
+  function draw(s){
+    if(!map){
+      map=L.map(mapEl,{scrollWheelZoom:false});
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+      layer=L.layerGroup().addTo(map);
+    }
+    layer.clearLayers();
+    var pts=[[s.lat,s.lon]];
+    s.cells.forEach(function(c,k){
+      L.polyline([[s.lat,s.lon],[c.lat,c.lon]],{color:'#14210a',weight:1.5,dashArray:'4 5',opacity:.7}).addTo(layer);
+      L.marker([c.lat,c.lon],{icon:pin('cell m'+k,c.m)}).addTo(layer);
+      pts.push([c.lat,c.lon]);
+    });
+    L.marker([s.lat,s.lon],{icon:pin('site',s.code)}).addTo(layer);
+    map.invalidateSize();
+    map.fitBounds(pts,{padding:[46,46],maxZoom:14});
+  }
+  function openMap(i){
+    var s=MAPDATA[i];
+    document.getElementById('mapTitle').textContent=s.code+' · '+s.name;
+    document.getElementById('mapSub').textContent=s.elev+' m · '+s.lat.toFixed(4)+', '+s.lon.toFixed(4);
+    document.getElementById('mapKey').innerHTML='<li><i class="pin site">'+s.code+'</i>Despegue</li>'+s.cells.map(function(c,k){
+      return '<li><i class="pin cell m'+k+'">'+c.m+'</i>Punto del pronóstico · a '+String(c.km).replace('.',',')+' km'+(c.shared.length?' · misma celda que '+c.shared.join(', '):'')+'</li>';
+    }).join('');
+    document.getElementById('mapExt').href='https://www.openstreetmap.org/?mlat='+s.lat+'&mlon='+s.lon+'#map=12/'+s.lat+'/'+s.lon;
+    mapEl.hidden=!window.MAP_LIVE;
+    mapDlg.showModal();
+    if(window.MAP_LIVE) loadLeaflet(function(){ draw(s); });
+  }
+  all('[data-map]').forEach(function(b){ b.addEventListener('click',function(){ openMap(+b.dataset.map); }); });
+  document.getElementById('mapClose').addEventListener('click',function(){ mapDlg.close(); });
+  mapDlg.addEventListener('click',function(e){ if(e.target===mapDlg) mapDlg.close(); });
 
   var menu=document.getElementById('menu');
   document.getElementById('btnMenu').addEventListener('click',function(){ menu.showModal(); });

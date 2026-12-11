@@ -37,6 +37,10 @@ SITES = [
     ("arqueado",  "Cerro Arqueado",   -33.300809, -70.513277, 1490, "Club de Vuelo Cerro Arqueado · cordón norte de la RM, sobre Chicureo"),
 ]
 
+# siglas para los selectores (los títulos conservan el nombre completo)
+CODES = {"vizcachas": "VIZ", "morro": "MRN", "naranjo": "NJO", "arqueado": "ARQ"}
+DEF = [s[0] for s in SITES].index("arqueado")   # despegue que se muestra al abrir la página
+
 # clave, id Open-Meteo, etiqueta, nota corta
 MODELS = [
     ("gfs",  "gfs_seamless",  "GFS",  "NCEP · ~13 km"),
@@ -71,6 +75,12 @@ def _download(url, tries=5):
                 raise
             print(f"  reintento {n}/{tries - 1} tras error: {e}")
             time.sleep(6 * n)
+
+
+def _km(la1, lo1, la2, lo2):
+    p = math.pi / 180
+    a = math.sin((la2 - la1) * p / 2) ** 2 + math.cos(la1 * p) * math.cos(la2 * p) * math.sin((lo2 - lo1) * p / 2) ** 2
+    return 12742 * math.asin(math.sqrt(a))
 
 
 def fetch():
@@ -468,7 +478,11 @@ def svg_chart(a):
                 return c0 + f * (c1 - c0)
         return 0.0
     def cc_op(cc):
-        return 0.0 if cc < 6 else round(min(0.56, (cc / 100.0) ** 0.9 * 0.62), 2)
+        # 5 tramos de cobertura (10 / 25 / 50 / 75 / 90 %): más gris = más nube
+        for lim, op in ((10, 0.0), (25, 0.14), (50, 0.28), (75, 0.46), (90, 0.64)):
+            if cc < lim:
+                return op
+        return 0.82
     zstep = max(110, zmax / 42)
     for pt in prof:
         x0 = max(ml, X(pt["h"]) - half); x1 = min(ml + pw, X(pt["h"]) + half); w = x1 - x0
@@ -487,10 +501,10 @@ def svg_chart(a):
                      f'fill="var(--cloud)" fill-opacity="{cc_op(pt["cl_hi"])}"/>')
 
     for z in range(0, int(zmax) + 1, 1000):
-        p.append(f'<line x1="{ml}" y1="{Y(z):.1f}" x2="{ml+pw}" y2="{Y(z):.1f}" stroke="var(--grid)" stroke-width="1"/>')
+        p.append(f'<line x1="{ml}" y1="{Y(z):.1f}" x2="{ml+pw}" y2="{Y(z):.1f}" stroke="var(--grid)" stroke-width="1" stroke-dasharray="1.5 3"/>')
         p.append(f'<text x="{ml-8}" y="{Y(z)+3:.1f}" text-anchor="end" class="ct">{z}</text>')
     for hr in range(8, 21, 2):
-        p.append(f'<line x1="{X(hr):.1f}" y1="{mt}" x2="{X(hr):.1f}" y2="{mt+ph}" stroke="var(--grid)" stroke-width="1"/>')
+        p.append(f'<line x1="{X(hr):.1f}" y1="{mt}" x2="{X(hr):.1f}" y2="{mt+ph}" stroke="var(--grid)" stroke-width="1" stroke-dasharray="1.5 3"/>')
         p.append(f'<text x="{X(hr):.1f}" y="{H-18}" text-anchor="middle" class="ct">{hr:02d}</text>')
     p.append(f'<rect x="{ml}" y="{Y(a["elev_real"]):.1f}" width="{pw}" height="{mt+ph-Y(a["elev_real"]):.1f}" fill="var(--terrain)"/>')
     p.append(f'<line x1="{ml}" y1="{Y(a["elev_real"]):.1f}" x2="{ml+pw}" y2="{Y(a["elev_real"]):.1f}" stroke="var(--terrain-edge)" stroke-width="1.5"/>')
@@ -605,7 +619,7 @@ def render_site(a, i, j, m, carta_fig=""):
     od_w, od_s, od_t = a["overdev"]
     pa_w, pa_s = a["pen_ave"]; px_w, px_s = a["pen_max"]
     li_txt = "n/d" if a["li"] is None else f'{a["li"]}'
-    hidden = "" if (i == 0 and j == 0 and m == 0) else " hidden"
+    hidden = "" if (i == DEF and j == 0 and m == 0) else " hidden"
     return f'''<section class="site" id="site-{i}-{j}-{m}"{hidden}>
   <div class="tiles">{tiles}</div>
   <div class="grid2">
@@ -617,7 +631,7 @@ def render_site(a, i, j, m, carta_fig=""):
         <span><i class="sw-band"></i>banda útil</span>
         <span><i class="sw-top"></i>tope de convección</span>
         {'<span><i class="sw-lcl"></i>base de cúmulos</span>' if a["cumulus"] else ''}
-        <span><i class="sw-ramp"></i>nubosidad 10→100 % (a su altura)</span>
+        <span class="cc-key">nubosidad <i style="opacity:.14"></i><i style="opacity:.28"></i><i style="opacity:.46"></i><i style="opacity:.64"></i><i style="opacity:.82"></i> 10→100 %</span>
         <span><i class="sw-precip"></i>lluvia</span>
         <span><i class="sw-day"></i>día</span>
       </div>
@@ -764,7 +778,7 @@ def render_appr(models, i, j, daylabel):
         if a["synop"]:
             syns.setdefault(a["synop"][0], []).append(a["mlabel"])
     syn = " ".join(esc(t) if len(syns) == 1 else f'{esc("/".join(ms))}: {esc(t)}' for t, ms in syns.items())
-    hidden = "" if (i == 0 and j == 0) else " hidden"
+    hidden = "" if (i == DEF and j == 0) else " hidden"
     mlabels = " + ".join(a["mlabel"] for a in models)
     return (f'<section class="ap" id="ap-{i}-{j}"{hidden}>'
             f'<header class="ap-h"><div><div class="ap-eye">Apreciación del día</div>'
@@ -840,6 +854,7 @@ UI_ICONS = {
  "clear": '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
  "pin": '<path d="M12 21s7-5.8 7-11.5a7 7 0 1 0-14 0C5 15.2 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
  "down": '<path d="M12 5v14M6 13l6 6 6-6"/>',
+ "map": '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>',
 }
 WD_LONG = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
 PHOTOS = ["storm", "cloudy", "clear"]   # img/<k>.jpg, fotos de Unsplash
@@ -863,7 +878,7 @@ def hero_blocks(models, i, j, date):
     vm = max(models, key=lambda a: SEV.get(a["verdict"][1], -1))
     when = "Hoy" if j == 0 else WD_LONG[date.weekday()]
     key = f"{i}-{j}"
-    hidden = "" if (i == 0 and j == 0) else " hidden"
+    hidden = "" if (i == DEF and j == 0) else " hidden"
     ceil = sum(a["ceiling"] for a in models) / len(models)
     gusts = [a["gust_max"] for a in models if a["gust_max"] is not None]
     wins = [a["win"] for a in models]
@@ -874,10 +889,28 @@ def hero_blocks(models, i, j, date):
     title = (f'<h1 class="hl" data-hero="{key}" data-sky="{sky_key(models)}"{hidden}>'
              f'<span>{when}</span><span>{esc(vm["verdict"][0].lower())}</span></h1>')
     info = (f'<div data-hero="{key}"{hidden}><p class="loc">{ui_ico("pin")}'
-            f'<span>{esc(models[0]["name"])} · {models[0]["elev_real"]} m · Santiago</span></p>'
+            f'<span>{esc(models[0]["name"])} · {models[0]["elev_real"]} m</span>'
+            f'<button type="button" class="mapbtn" data-map="{i}">{ui_ico("map")}Ver mapa</button></p>'
             f'<p class="facts"><span>techo <b>{round(ceil, -1):.0f} m</b></span>'
             f'<span>rachas <b>{gust}</b></span><span>ventana <b>{win}</b></span></p></div>')
     return title, info
+
+
+def map_data():
+    """Despegue y centro de la celda que cada modelo usa realmente (Open-Meteo entrega la celda más cercana)."""
+    out, owners = [], {}
+    for i, s in enumerate(SITES):
+        cells = []
+        for mk, _, ml, *_ in MODELS:
+            d = load(mk, s[0])
+            cells.append({"m": ml, "lat": d["latitude"], "lon": d["longitude"],
+                          "km": round(_km(s[2], s[3], d["latitude"], d["longitude"]), 1)})
+            owners.setdefault((ml, d["latitude"], d["longitude"]), []).append(CODES[s[0]])
+        out.append({"code": CODES[s[0]], "name": s[1], "lat": s[2], "lon": s[3], "elev": s[4], "cells": cells})
+    for it in out:
+        for c in it["cells"]:
+            c["shared"] = [o for o in owners[(c["m"], c["lat"], c["lon"])] if o != it["code"]]
+    return out
 
 
 def photo_css():
@@ -906,7 +939,7 @@ def main():
     emitido = datetime.datetime.fromtimestamp(first.stat().st_mtime, CL).strftime("%d-%m-%Y %H:%M")
 
     dates = [datetime.date.fromisoformat(d) for d in DAYS]
-    options = "".join(f'<option value="{i}">{esc(s[1])}</option>' for i, s in enumerate(SITES))
+    options = "".join(f'<option value="{i}"{" selected" if i == DEF else ""}>{CODES[s[0]]}</option>' for i, s in enumerate(SITES))
     chips = ""
     for i, s in enumerate(SITES):
         btns = "".join(
@@ -914,7 +947,7 @@ def main():
             f'{ui_ico(sky_key([data[(s[0], day, md[0])] for md in MODELS]))}'
             f'<span>{"hoy" if j == 0 else f"{WD[dates[j].weekday()]} {dates[j].day:02d}"}</span></button>'
             for j, day in enumerate(DAYS))
-        chips += f'<div class="chips" data-days="{i}"{"" if i == 0 else " hidden"}>{btns}</div>'
+        chips += f'<div class="chips" data-days="{i}"{"" if i == DEF else " hidden"}>{btns}</div>'
     modbtns = "".join(
         f'<button type="button" data-k="mod" data-v="{n}" aria-pressed="{"true" if n == 0 else "false"}" '
         f'title="{esc(md[3])}">Modelo {esc(md[2])}</button>' for n, md in enumerate(MODELS))
@@ -950,7 +983,7 @@ def main():
     for i, s_ in enumerate(SITES):
         wd = week_days(s_[0])
         if wd:
-            weeks += (f'<section class="wk" data-site="{i}"{"" if i == 0 else " hidden"}>'
+            weeks += (f'<section class="wk" data-site="{i}"{"" if i == DEF else " hidden"}>'
                       f'<h2 class="sec">Próximos 7 días {ttmark(wk_help)}</h2>'
                       f'<div class="card wk-in">{html_week(wd)}</div></section>')
 
@@ -991,8 +1024,9 @@ def main():
     if carta_uri:
         css += f'.cimg{{background-image:url("{carta_uri}")}}'
     css += photo_css()
+    map_json = json.dumps(map_data(), ensure_ascii=False).replace("</", "<\\/")
     bgs = "".join(f'<div class="bg" data-k="{k}"></div>' for k in PHOTOS)
-    first_models = [data[(SITES[0][0], DAYS[0], md[0])] for md in MODELS]
+    first_models = [data[(SITES[DEF][0], DAYS[0], md[0])] for md in MODELS]
     emit_d, emit_h = emitido[:5], emitido[-5:]
     tpl = f'''{web_head}<title>Pronóstico para Vuelo a Vela RM</title>
 <meta name="description" content="Sondeo de modelo (GFS / ICON) para sitios de parapente de la Región Metropolitana, en reemplazo del boletín DMC sin radiosonda.">
@@ -1002,7 +1036,7 @@ def main():
 {css}
 </style>
 
-<header class="hero" id="hero" data-sky="{sky_key(first_models)}">
+<header class="hero" id="hero" data-def="{DEF}" data-sky="{sky_key(first_models)}">
   {bgs}
   <div class="top">
     <button type="button" class="burger" id="btnMenu" aria-label="Menú"><i></i><i></i><i></i></button>
@@ -1046,6 +1080,13 @@ def main():
   </footer>
 </main>
 
+<dialog class="mapdlg" id="mapDlg" aria-label="Mapa del punto de pronóstico">
+  <div class="map-h"><div><b id="mapTitle"></b><span id="mapSub"></span></div><button type="button" id="mapClose">Cerrar</button></div>
+  <div id="map" role="img" aria-label="Mapa con el despegue y el punto que usa cada modelo"></div>
+  <ul class="map-key" id="mapKey"></ul>
+  <p class="map-note">El modelo no calcula en el despegue: promedia celdas de ~13 km y el pronóstico sale del <b>centro de la celda</b> más cercana.</p>
+  <a id="mapExt" href="#" target="_blank" rel="noopener">Abrir en OpenStreetMap ↗</a>
+</dialog>
 <dialog class="menu" id="menu">
   <nav>
     <a href="#hero">Inicio</a>
@@ -1058,6 +1099,8 @@ def main():
 </dialog>
 {upd_dlg}
 
+<script type="application/json" id="mapdata">{map_json}</script>
+<script>window.MAP_LIVE={"true" if WEB else "false"};</script>
 <script>
 {js}
 </script>'''
