@@ -984,7 +984,7 @@ def main():
     web_head = ('<!doctype html><html lang="es"><head><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
                 '<meta name="theme-color" content="#131811">') if WEB else ''
-    foot_lim = ('Este panel es una <b>foto</b> de una corrida; se regenera solo una vez al día (~06:30 hora de Chile).' if WEB else
+    foot_lim = ('Este panel es una <b>foto</b> de una corrida; se regenera sola dos veces al día (hacia las 8:00 y las 12:00, hora de Chile; GitHub puede atrasarla).' if WEB else
                 'Este panel es una <b>foto</b> de una corrida; no se actualiza solo (el sandbox del Artifact bloquea peticiones externas, por eso los datos van incrustados).')
     css = (HERE / "ui" / "style.css").read_text(encoding="utf-8")
     js = (HERE / "ui" / "app.js").read_text(encoding="utf-8")

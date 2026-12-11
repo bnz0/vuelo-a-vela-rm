@@ -53,7 +53,7 @@ https://claude.ai/code/artifact/1ba1147c-c249-4e14-b9d0-53a7b9f962dd ).
 
 ## Publicación web (GitHub Pages)
 
-`.github/workflows/pages.yml` corre cada día (~06:30 hora de Chile) y en cada push:
+`.github/workflows/pages.yml` corre dos veces al día (08:07 y 12:07, hora de Chile) y en cada push:
 ejecuta `WEB_BUILD=1 OUT_HTML=_site/index.html python3 build.py --fetch` y publica
 `_site/` en GitHub Pages. `WEB_BUILD` genera un HTML completo (doctype, viewport) sin el
 botón "Actualizar pronóstico", que sólo tiene sentido dentro del Artifact. Si la Armada

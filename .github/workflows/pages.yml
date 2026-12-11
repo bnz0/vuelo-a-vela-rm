@@ -2,7 +2,11 @@ name: Actualizar pronóstico y publicar
 
 on:
   schedule:
-    - cron: "30 9 * * *"   # 09:30 UTC = ~06:30 hora de Chile (05:30 en invierno)
+    # hora de Chile; se evita el minuto 00 porque GitHub se atrasa más al inicio de cada hora
+    - cron: "7 8 * * *"
+      timezone: "America/Santiago"
+    - cron: "7 12 * * *"
+      timezone: "America/Santiago"
   workflow_dispatch:
   push:
     branches: [main]
