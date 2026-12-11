@@ -444,8 +444,12 @@ def svg_chart(a):
     pw, ph = W - ml - mr, H - mt - mb
     hmin, hmax = 8, 20
     zmax = max(5000, math.ceil((a["top_max"] + 600) / 500) * 500)
+    # el eje parte unos 300–500 m bajo el despegue (no desde 0): el terreno ocupa poco y el cielo, más
+    zmin = max(0, math.floor((a["elev_real"] - 300) / 250) * 250)
+    svg_chart.n = getattr(svg_chart, "n", 0) + 1
+    cid = f"cp{svg_chart.n}"
     def X(hr): return ml + (hr - hmin) / (hmax - hmin) * pw
-    def Y(z):  return mt + (1 - z / zmax) * ph
+    def Y(z):  return mt + (1 - (z - zmin) / (zmax - zmin)) * ph
     prof = [p for p in a["prof"] if hmin <= p["h"] <= hmax]
     def path(key):
         return "M" + " L".join(f"{X(p['h']):.1f},{Y(p[key]):.1f}" for p in prof)
@@ -455,17 +459,15 @@ def svg_chart(a):
         band = ("M" + " L".join(f"{X(hr):.1f},{Y(c):.1f}" for hr, c in ceil_pts)
                 + " L" + " L".join(f"{X(hr):.1f},{Y(a['elev_real']):.1f}" for hr, _ in reversed(ceil_pts)) + " Z")
     p = [f'<svg viewBox="0 0 {W} {H}" width="100%" role="img" aria-label="Curva térmica y nubosidad: altitud vs hora en {a["name"]}">']
-    p.append('<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">'
-             '<stop offset="0" stop-color="var(--sky-hi)"/><stop offset="1" stop-color="var(--sky-lo)"/></linearGradient></defs>')
+    p.append(f'<defs><linearGradient id="sky{cid}" x1="0" y1="0" x2="0" y2="1">'
+             '<stop offset="0" stop-color="var(--sky-hi)"/><stop offset="1" stop-color="var(--sky-lo)"/></linearGradient>'
+             f'<clipPath id="{cid}"><rect x="{ml}" y="{mt}" width="{pw}" height="{ph}" rx="12"/></clipPath></defs>')
     p.append(f'<rect x="0" y="0" width="{W}" height="{H}" fill="var(--ct-bg)"/>')
-    p.append(f'<rect x="{ml}" y="{mt}" width="{pw}" height="{ph}" fill="url(#sky)"/>')
+    axis = []     # rótulos de los ejes: van fuera de la zona recortada
+    p.append(f'<g clip-path="url(#{cid})">')
+    p.append(f'<rect x="{ml}" y="{mt}" width="{pw}" height="{ph}" fill="url(#sky{cid})"/>')
 
     half = pw / (hmax - hmin) / 2
-
-    # --- día: tinte cálido tenue entre el amanecer y el ocaso ---
-    d0, d1 = max(hmin, a["sunrise"]), min(hmax, a["sunset"])
-    if d1 > d0:
-        p.append(f'<rect x="{X(d0):.1f}" y="{mt}" width="{X(d1)-X(d0):.1f}" height="{ph}" fill="var(--day)"/>')
 
     # --- campo continuo de nubosidad: cloud_cover del modelo en cada nivel de presión, a su altura ---
     def cc_at(ccol, z):
@@ -483,10 +485,10 @@ def svg_chart(a):
             if cc < lim:
                 return op
         return 0.82
-    zstep = max(110, zmax / 42)
+    zstep = max(70, (zmax - zmin) / 42)
     for pt in prof:
         x0 = max(ml, X(pt["h"]) - half); x1 = min(ml + pw, X(pt["h"]) + half); w = x1 - x0
-        cur, run0, z = None, 0.0, 0.0
+        cur, run0, z = None, float(zmin), float(zmin)
         while z <= zmax + zstep:
             op = cc_op(cc_at(pt["ccol"], min(z + zstep / 2, zmax)))
             if op != cur:
@@ -500,12 +502,13 @@ def svg_chart(a):
             p.append(f'<rect x="{x0:.1f}" y="{mt}" width="{w:.1f}" height="13" '
                      f'fill="var(--cloud)" fill-opacity="{cc_op(pt["cl_hi"])}"/>')
 
-    for z in range(0, int(zmax) + 1, 1000):
+    tick = 500 if zmax - zmin <= 3500 else 1000
+    for z in range(int(math.ceil(zmin / tick) * tick), int(zmax) + 1, tick):
         p.append(f'<line x1="{ml}" y1="{Y(z):.1f}" x2="{ml+pw}" y2="{Y(z):.1f}" stroke="var(--grid)" stroke-width="1" stroke-dasharray="1.5 3"/>')
-        p.append(f'<text x="{ml-8}" y="{Y(z)+3:.1f}" text-anchor="end" class="ct">{z}</text>')
+        axis.append(f'<text x="{ml-8}" y="{Y(z)+3:.1f}" text-anchor="end" class="ct">{z}</text>')
     for hr in range(8, 21, 2):
         p.append(f'<line x1="{X(hr):.1f}" y1="{mt}" x2="{X(hr):.1f}" y2="{mt+ph}" stroke="var(--grid)" stroke-width="1" stroke-dasharray="1.5 3"/>')
-        p.append(f'<text x="{X(hr):.1f}" y="{H-18}" text-anchor="middle" class="ct">{hr:02d}</text>')
+        axis.append(f'<text x="{X(hr):.1f}" y="{H-18}" text-anchor="middle" class="ct">{hr:02d}</text>')
     p.append(f'<rect x="{ml}" y="{Y(a["elev_real"]):.1f}" width="{pw}" height="{mt+ph-Y(a["elev_real"]):.1f}" fill="var(--terrain)"/>')
     p.append(f'<line x1="{ml}" y1="{Y(a["elev_real"]):.1f}" x2="{ml+pw}" y2="{Y(a["elev_real"]):.1f}" stroke="var(--terrain-edge)" stroke-width="1.5"/>')
     if band:
@@ -526,10 +529,15 @@ def svg_chart(a):
                          f'fill="var(--precip)"/>')
         lbl = f"lluvia {pr_max:.1f} mm/h máx"
         pw_ = len(lbl) * 5.9 + 28
-        p.append(f'<g class="rain-pill"><rect x="{ml+6}" y="{base_y-30:.1f}" width="{pw_:.0f}" height="20" rx="10"/>'
-                 f'<circle cx="{ml+18}" cy="{base_y-20:.1f}" r="3.3"/>'
-                 f'<text x="{ml+26}" y="{base_y-16.2:.1f}">{lbl}</text></g>')
+        # la etiqueta va sobre la franja de terreno (bajo la línea del suelo); si es muy angosta, encima
+        strip = mt + ph - base_y
+        py = base_y + (strip - 20) / 2 if strip >= 26 else base_y - 30
+        p.append(f'<g class="rain-pill"><rect x="{ml+6}" y="{py:.1f}" width="{pw_:.0f}" height="20" rx="10"/>'
+                 f'<circle cx="{ml+18}" cy="{py+10:.1f}" r="3.3"/>'
+                 f'<text x="{ml+26}" y="{py+13.8:.1f}">{lbl}</text></g>')
 
+    p.append('</g>')
+    p.extend(axis)
     p.append(f'<text x="{ml}" y="12" class="cl">Altitud m MSL</text>')
     p.append(f'<text x="{ml+pw}" y="12" text-anchor="end" class="cl">Nube: más tono = más cobertura</text>')
     p.append(f'<text x="{ml}" y="{H-3}" class="cl">Hora local</text>')
@@ -637,7 +645,6 @@ def render_site(a, i, j, m, carta_fig=""):
         {'<span><i class="sw-lcl"></i>base de cúmulos</span>' if a["cumulus"] else ''}
         <span class="cc-key">nubosidad <i style="opacity:.14"></i><i style="opacity:.28"></i><i style="opacity:.46"></i><i style="opacity:.64"></i><i style="opacity:.82"></i> 10→100 %</span>
         <span><i class="sw-precip"></i>lluvia</span>
-        <span><i class="sw-day"></i>día</span>
       </div>
     </figure>
     {carta_fig}
@@ -944,6 +951,7 @@ def main():
 
     dates = [datetime.date.fromisoformat(d) for d in DAYS]
     options = "".join(f'<option value="{i}"{" selected" if i == DEF else ""}>{CODES[s[0]]}</option>' for i, s in enumerate(SITES))
+    options_full = "".join(f'<option value="{i}"{" selected" if i == DEF else ""}>{esc(s[1])} ({CODES[s[0]]})</option>' for i, s in enumerate(SITES))
     chips = ""
     for i, s in enumerate(SITES):
         btns = "".join(
@@ -1051,7 +1059,7 @@ def main():
     {titles}
     {infos}
     <div class="pick">
-      <label><span>Despegue</span><select data-site-pick>{options}</select></label>
+      <label><span>Despegue</span><select data-site-pick>{options_full}</select></label>
       <a class="round" href="#semana" aria-label="Ver el pronóstico">{ui_ico("down")}</a>
     </div>
     {chips}

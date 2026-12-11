@@ -7,7 +7,7 @@
   --go:#9fd8a8; --cau:#ecc866; --no:#f28d62;
   --ct-bg:#1c2219; --ct-ink:#b9c0ac; --sky-hi:#1b2836; --sky-lo:#2b3a49; --grid:#ffffff1a;
   --terrain:#4b4a30; --terrain-edge:#d8d2a8; --band:#d8ec9840; --top-line:#d8ec98; --lcl-line:#bccbf0;
-  --cloud:#eef2f8; --day:#ecc86612; --precip:#62b6ff;
+  --cloud:#eef2f8; --precip:#62b6ff;
   --w0:#d8ec9814; --w1:#d8ec982e; --w2:#ecc86640; --w3:#f2a2625c; --w4:#f28d6299; --cold:#9fd0ff;
   --disp:'Quicksand','Nunito',ui-rounded,system-ui,sans-serif;
   --sans:'Figtree',system-ui,-apple-system,sans-serif;
@@ -140,7 +140,6 @@ h2.sec{font-family:var(--disp);font-weight:700;font-size:1.55rem;color:var(--lim
 .sw-lcl{border-top:2px dashed var(--lcl-line);border-radius:0!important}
 .cc-key i{display:inline-block;width:12px;height:10px;margin:0 0 0 2px;background:var(--cloud);vertical-align:-1px}
 .legend .sw-precip{background:var(--precip);width:5px}
-.sw-day{background:var(--day)}
 table.wt{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums}
 table.wt th{font-family:var(--sans);font-size:11px;font-weight:600;color:var(--ink-dim);text-align:right;padding:0 5px 8px;vertical-align:bottom;line-height:1.3}
 table.wt th span{font-weight:400;font-size:10px;opacity:.75}
@@ -214,7 +213,7 @@ dialog.mapdlg{margin:auto auto calc(env(safe-area-inset-bottom,0px) + 8px);width
 .chart{
   --sky-hi:#ffffff; --sky-lo:#f8f8f3; --grid:#2b2f2459;
   --terrain:#aaa180; --terrain-edge:#4a4430; --band:#f08a3a59; --top-line:#d4501a; --lcl-line:#1f55b5;
-  --cloud:#2c3036; --day:#f1f6d4; --precip:#1f57e6;
+  --cloud:#2c3036; --precip:#1f57e6;
 }
 .rain-pill rect{fill:#1d2916}
 .rain-pill circle{fill:#5b8cff}
@@ -223,3 +222,4 @@ dialog.mapdlg{margin:auto auto calc(env(safe-area-inset-bottom,0px) + 8px);width
 .legend .sw-lcl{border-top-color:#8fb0ff}
 .legend .sw-precip{background:#5b8cff}
 .legend .sw-band{background:#f3c9a0}
+@media(max-width:360px){.pick label span{display:none}.pick select{font-size:16px}}
