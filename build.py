@@ -423,7 +423,7 @@ def analyse(site, day, model):
     verdict = ("VOLABLE", "go") if score >= 5 else ("MARGINAL", "cau") if score >= 3 else ("POCO VOLABLE", "no")
 
     return dict(skey=skey, name=name, note=note, elev_real=elev_real, elev_model=elev,
-               mlabel=mlabel, top_src=top_src,
+               mlabel=mlabel, top_src=top_src, cell_km=_km(lat, lon, d["latitude"], d["longitude"]), w=1.0,
                tmax=tmax, tmin=tmin, hour_tmax=hour_tmax, rh_lo=rh_lo, rh_hi=rh_hi,
                rh_mid=rh_mid, td_mid=td_mid, qnh=qnh, rows=rows, prof=prof,
                top_max=top_max, lcl_min=lcl_min, cumulus=cumulus, ceiling=ceiling, band=band,
@@ -632,7 +632,10 @@ def render_site(a, i, j, m, carta_fig=""):
     pa_w, pa_s = a["pen_ave"]; px_w, px_s = a["pen_max"]
     li_txt = "n/d" if a["li"] is None else f'{a["li"]}'
     hidden = "" if (i == DEF and j == 0 and m == 0) else " hidden"
+    wnote = (f'<p class="wnote">Peso en la apreciación: <b>{round(a["w"] * 100)} %</b> · celda de {esc(a["mlabel"])} '
+             f'a {a["cell_km"]:.1f} km del despegue (más cerca, más peso)</p>')
     return f'''<section class="site" id="site-{i}-{j}-{m}"{hidden}>
+  {wnote}
   <div class="tiles">{tiles}</div>
   <div class="grid2">
     <div class="colL">
@@ -686,15 +689,47 @@ def ap_row(icon, label, value, chip, text, extra=""):
 
 SEV = {"go": 0, "cau": 1, "no": 2}
 
+def set_weights(models):
+    """Peso de cada modelo ∝ 1 / distancia de su celda al despegue (mínimo 1 km), normalizado a 1."""
+    inv = [1.0 / max(a["cell_km"], 1.0) for a in models]
+    tot = sum(inv)
+    for a, x in zip(models, inv):
+        a["w"] = x / tot
+
+def pcts(models):
+    """Porcentajes enteros que suman 100."""
+    p = [round(a["w"] * 100) for a in models]
+    p[p.index(max(p))] += 100 - sum(p)
+    return p
+
+def wavg(models, key):
+    ms = [a for a in models if a[key] is not None]
+    tw = sum(a["w"] for a in ms)
+    return sum(a["w"] * a[key] for a in ms) / tw if ms else None
+
+def wpick(models, get, num=lambda a: 0):
+    """Modelo que decide un chip: se redondea la severidad ponderada; si ningún modelo cae en ese nivel
+    (p. ej. volable vs poco volable), manda el más prudente. A igual nivel, el de mayor peso."""
+    sev = lambda a: SEV.get(get(a)[1], 0)
+    tgt = math.floor(sum(a["w"] * sev(a) for a in models) + 0.5)
+    return min(models, key=lambda a: (abs(sev(a) - tgt), -sev(a), -num(a), -a["w"]))
+
+def wwin(models):
+    """Ventana ponderada: horas de inicio y término promediadas con el peso de cada modelo."""
+    wins = [a["win"] for a in models]
+    if not all(wins):
+        return 0, 0
+    return (round(sum(a["w"] * a["win"][0] for a in models)),
+            round(sum(a["w"] * a["win"][1] for a in models)))
+
 def render_appr(models, i, j, daylabel):
-    """Una sola apreciación con todos los modelos: en riesgos manda el más desfavorable,
-    techo e intensidad se promedian y la ventana es la franja en que coinciden."""
-    def worst(get, num=lambda a: 0):
-        return max(models, key=lambda a: (SEV.get(get(a)[1], -1), num(a)))
-    def avg(key):
-        return sum(a[key] for a in models) / len(models)
+    """Una sola apreciación con todos los modelos, ponderados por la cercanía de su celda al despegue:
+    cifras = promedio ponderado; chips y veredicto = el nivel que resulta de la severidad ponderada."""
+    worst = lambda get, num=lambda a: 0: wpick(models, get, num)
+    avg = lambda key: wavg(models, key)
     def each(fmt):
         return " · ".join(f'{a["mlabel"]} {fmt(a)}' for a in models)
+    mpct = dict(zip([a["mlabel"] for a in models], pcts(models)))
     def kmodels(fmt):
         return f' <span class="ap-k">{esc(each(fmt))}</span>'
 
@@ -707,22 +742,22 @@ def render_appr(models, i, j, daylabel):
         agree = "Modelos difieren: " + each(lambda a: a["verdict"][0].lower())
     # 1 · lluvia
     rm = worst(lambda a: a["rain"], lambda a: a["rain_prob"] or 0)
-    probs = [a["rain_prob"] for a in models if a["rain_prob"] is not None]
-    mm = max(a["rain_day"] for a in models)
-    if probs:
-        rv = f'{max(probs):.0f}<span class="u">%</span>'
-        rt = f'Probabilidad máx. 10–19 h · hasta {mm:.1f} mm en el día'
+    prob = avg("rain_prob")
+    mm = avg("rain_day")
+    if prob is not None:
+        rv = f'{prob:.0f}<span class="u">%</span>'
+        rt = f'Probabilidad máx. 10–19 h (ponderada) · ~{mm:.1f} mm en el día'
     else:
         rv = f'{mm:.1f}<span class="u">mm</span>'
         rt = 'Total del día (sin dato de probabilidad)'
-    hrs = max(a["rain_hrs"] for a in models)
+    hrs = round(avg("rain_hrs"))
     if hrs:
         rt += f' · hasta {hrs} h con lluvia en la franja de vuelo'
     rt += kmodels(lambda a: (f'{a["rain_prob"]:.0f}% / ' if a["rain_prob"] is not None else "") + f'{a["rain_day"]:.1f} mm')
     # 2 · tormentas
     om = worst(lambda a: a["overdev"], lambda a: a["cape_day"])
     od_w, od_s, od_t = om["overdev"]
-    sv = f'{max(a["cape_day"] for a in models):.0f}<span class="u">J/kg</span>'
+    sv = f'{avg("cape_day"):.0f}<span class="u">J/kg</span>'
     li = next((a["li"] for a in models if a["li"] is not None), None)
     st = esc(od_t) + kmodels(lambda a: f'CAPE {a["cape_day"]:.0f}') + (
         "" if li is None else f' <span class="ap-k">LI {li:.1f}</span>')
@@ -730,15 +765,15 @@ def render_appr(models, i, j, daylabel):
     gm = [a for a in models if a["gust_max"] is not None]
     sm = worst(lambda a: a["surf"], lambda a: a["gust_max"] or 0)
     if gm:
-        g = max(gm, key=lambda a: a["gust_max"])
-        wv = f'{round(max(a["w10_bar"] for a in gm))}<i>/</i>{round(g["gust_max"])}<span class="u">km/h</span>'
+        g = max(gm, key=lambda a: a["w"])
+        wv = f'{round(avg("w10_bar"))}<i>/</i>{round(avg("gust_max"))}<span class="u">km/h</span>'
         wt = f'Media / racha máx ({g["gust_hour"]:02d} h) a 10 m · {esc(sm["surf"][2])}'
         wt += kmodels(lambda a: "sin rachas" if a["gust_max"] is None else f'{round(a["w10_bar"])}/{round(a["gust_max"])}')
     else:
         wv, wt = "n/d", esc(sm["surf"][2])
     # viento en el tope de la térmica
-    tm = max(models, key=lambda a: a["wtop"])
-    tv = f'{wind_arrow(tm["wtop_dir"])}{round(tm["wtop"])}<span class="u">km/h</span>'
+    tm = wpick(models, lambda a: a["wtop_rate"], lambda a: a["wtop"])
+    tv = f'{wind_arrow(tm["wtop_dir"])}{round(avg("wtop"))}<span class="u">km/h</span>'
     tt = (f'Del {deg_to_card(tm["wtop_dir"])} a ~{round(tm["ceiling"], -2):.0f} m (14 h) · '
           f'penetración {tm["wtop_rate"][0].lower()}')
     tt += kmodels(lambda a: f'{round(a["wtop"])} del {deg_to_card(a["wtop_dir"])}')
@@ -747,25 +782,24 @@ def render_appr(models, i, j, daylabel):
     cv = f'{round(ceil, -1):.0f}<span class="u">m</span>'
     cu = [a for a in models if a["cumulus"]]
     nub = f'cúmulos, base ~{round(min(a["lcl_min"] for a in cu), -1):.0f} m' if cu else 'térmica azul'
-    ct = f'Promedio · +{round(band, -1):.0f} m sobre el despegue · {nub}'
+    ct = f'Promedio ponderado · +{round(band, -1):.0f} m sobre el despegue · {nub}'
     ct += kmodels(lambda a: f'{round(a["ceiling"], -1):.0f} m')
     cchip = ("ALTO", "go") if band >= 900 else ("MEDIO", "cau") if band >= 400 else ("BAJO", "no")
     # 5 · intensidad
     wbar = avg("wbar")
     therm = ("FUERTE", "go") if wbar >= 2.2 else ("MODERADA", "go") if wbar >= 1.4 else ("DÉBIL", "cau") if wbar >= 0.8 else ("MUY DÉBIL", "no")
     iv = f'{wbar:.1f}<span class="u">m/s</span>'
-    it = f'Promedio horas centrales · máx ~{avg("wmax"):.1f} · neto útil ~{avg("netto_bar"):.1f} m/s'
+    it = f'Promedio ponderado, horas centrales · máx ~{avg("wmax"):.1f} · neto útil ~{avg("netto_bar"):.1f} m/s'
     it += kmodels(lambda a: f'{a["wbar"]:.1f}')
     # 6 · ventana: franja en que coinciden los modelos
     wins = [a["win"] for a in models]
-    h0 = max(w[0] for w in wins) if all(wins) else 0
-    h1 = min(w[1] for w in wins) if all(wins) else 0
+    h0, h1 = wwin(models)
     por_modelo = kmodels(lambda a: f'{a["win"][0]:02d}–{a["win"][1]:02d} h' if a["win"] else "sin ventana")
     bar = ""
     if h1 > h0:
         dur = h1 - h0
         wnv = f'{h0:02d}<i>–</i>{h1:02d}<span class="u">h</span>'
-        wnt = f'{dur} h de térmica en que coinciden los modelos' + por_modelo
+        wnt = f'{dur} h de térmica (ventana ponderada de los modelos)' + por_modelo
         wchip = ("AMPLIA", "go") if dur >= 6 else ("CORTA", "cau") if dur >= 3 else ("MÍNIMA", "no")
         lo, hi = 8, 21
         bar = (f'<div class="ap-win"><span style="left:{(h0-lo)/(hi-lo)*100:.1f}%;'
@@ -790,7 +824,7 @@ def render_appr(models, i, j, daylabel):
             syns.setdefault(a["synop"][0], []).append(a["mlabel"])
     syn = " ".join(esc(t) if len(syns) == 1 else f'{esc("/".join(ms))}: {esc(t)}' for t, ms in syns.items())
     hidden = "" if (i == DEF and j == 0) else " hidden"
-    mlabels = " + ".join(a["mlabel"] for a in models)
+    mlabels = " + ".join(f'{a["mlabel"]} {mpct[a["mlabel"]]} %' for a in models)
     return (f'<section class="ap" id="ap-{i}-{j}"{hidden}>'
             f'<header class="ap-h"><div><div class="ap-eye">Apreciación del día</div>'
             f'<h3>{esc(models[0]["name"])} · {esc(daylabel)} <small>{esc(mlabels)}</small></h3>'
@@ -886,17 +920,15 @@ def sky_key(models):
 
 def hero_blocks(models, i, j, date):
     """Titular, lugar y cifras clave de un sitio y día (mismo criterio que la apreciación)."""
-    vm = max(models, key=lambda a: SEV.get(a["verdict"][1], -1))
+    vm = wpick(models, lambda a: a["verdict"])
     when = "Hoy" if j == 0 else WD_LONG[date.weekday()]
     key = f"{i}-{j}"
     hidden = "" if (i == DEF and j == 0) else " hidden"
-    ceil = sum(a["ceiling"] for a in models) / len(models)
-    gusts = [a["gust_max"] for a in models if a["gust_max"] is not None]
-    wins = [a["win"] for a in models]
-    h0 = max(w[0] for w in wins) if all(wins) else 0
-    h1 = min(w[1] for w in wins) if all(wins) else 0
+    ceil = wavg(models, "ceiling")
+    g_ = wavg(models, "gust_max")
+    h0, h1 = wwin(models)
     win = f"{h0:02d}–{h1:02d} h" if h1 > h0 else "—"
-    gust = f"{round(max(gusts))} km/h" if gusts else "n/d"
+    gust = f"{round(g_)} km/h" if g_ is not None else "n/d"
     title = (f'<h1 class="hl" data-hero="{key}" data-sky="{sky_key(models)}"{hidden}>'
              f'<span>{when}</span><span>{esc(vm["verdict"][0].lower())}</span></h1>')
     info = (f'<div data-hero="{key}"{hidden}><p class="loc">{ui_ico("pin")}'
@@ -946,6 +978,10 @@ def main():
             for m in MODELS:
                 data[(s[0], day, m[0])] = analyse(s, day, m)
 
+    for s in SITES:
+        for day in DAYS:
+            set_weights([data[(s[0], day, m[0])] for m in MODELS])
+
     first = DATA / f"{MODELS[0][0]}_{SITES[0][0]}.json"
     emitido = datetime.datetime.fromtimestamp(first.stat().st_mtime, CL).strftime("%d-%m-%Y %H:%M")
 
@@ -960,9 +996,14 @@ def main():
             f'<span>{"hoy" if j == 0 else f"{WD[dates[j].weekday()]} {dates[j].day:02d}"}</span></button>'
             for j, day in enumerate(DAYS))
         chips += f'<div class="chips" data-days="{i}"{"" if i == DEF else " hidden"}>{btns}</div>'
-    modbtns = "".join(
-        f'<button type="button" data-k="mod" data-v="{n}" aria-pressed="{"true" if n == 0 else "false"}" '
-        f'title="{esc(md[3])}">Modelo {esc(md[2])}</button>' for n, md in enumerate(MODELS))
+    segs = ""
+    for i, s in enumerate(SITES):
+        ms = [data[(s[0], DAYS[0], md[0])] for md in MODELS]
+        pc = pcts(ms)
+        btns = "".join(
+            f'<button type="button" data-k="mod" data-v="{n}" aria-pressed="{"true" if n == 0 else "false"}" '
+            f'title="{esc(md[3])}">Modelo {esc(md[2])} <small>{pc[n]} %</small></button>' for n, md in enumerate(MODELS))
+        segs += f'<div class="seg" data-segs="{i}"{"" if i == DEF else " hidden"}>{btns}</div>'
     titles = infos = ""
     for i, s in enumerate(SITES):
         for j, day in enumerate(DAYS):
@@ -1077,7 +1118,7 @@ def main():
   </div>
   <div id="detalle" class="anchor">
     <h2 class="sec">Detalle por modelo</h2>
-    <div class="seg">{modbtns}</div>
+    {segs}
     {panels}
   </div>
   <footer>

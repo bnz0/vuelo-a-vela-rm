@@ -9,6 +9,7 @@
     all('.site').forEach(function(el){ el.hidden = el.id!=='site-'+sel.site+'-'+sel.day+'-'+sel.mod; });
     all('[data-hero]').forEach(function(el){ el.hidden = el.dataset.hero!==sel.site+'-'+sel.day; });
     all('[data-days]').forEach(function(el){ el.hidden = el.dataset.days!==sel.site; });
+    all('[data-segs]').forEach(function(el){ el.hidden = el.dataset.segs!==sel.site; });
     all('button[data-k]').forEach(function(b){ b.setAttribute('aria-pressed', String(b.dataset.v===sel[b.dataset.k])); });
     all('select[data-site-pick]').forEach(function(s){ s.value=sel.site; });
     var h=document.querySelector('.hl[data-hero="'+sel.site+'-'+sel.day+'"]');

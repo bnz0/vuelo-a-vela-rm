@@ -223,3 +223,7 @@ dialog.mapdlg{margin:auto auto calc(env(safe-area-inset-bottom,0px) + 8px);width
 .legend .sw-precip{background:#5b8cff}
 .legend .sw-band{background:#f3c9a0}
 @media(max-width:360px){.pick label span{display:none}.pick select{font-size:16px}}
+
+.seg button small{font-weight:600;font-size:11px;opacity:.7;margin-left:4px}
+.wnote{margin:0 0 12px;font-size:12.5px;color:var(--ink-dim)}
+.wnote b{color:var(--lime)}
