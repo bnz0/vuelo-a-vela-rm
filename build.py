@@ -1263,7 +1263,19 @@ def main():
 </dialog>'''
     web_head = ('<!doctype html><html lang="es"><head><meta charset="utf-8">'
                 '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-                '<meta name="theme-color" content="#131811">') if WEB else ''
+                '<meta name="theme-color" content="#131811">'
+                # instalable como app (PWA)
+                '<link rel="manifest" href="manifest.webmanifest">'
+                '<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">'
+                '<meta name="mobile-web-app-capable" content="yes">'
+                '<meta name="apple-mobile-web-app-capable" content="yes">'
+                '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
+                '<meta name="apple-mobile-web-app-title" content="Vuelo a Vela">') if WEB else ''
+    if WEB:
+        OUT.parent.mkdir(parents=True, exist_ok=True)
+        for f in (HERE / "pwa").iterdir():
+            if not f.name.startswith("."):
+                shutil.copy(f, OUT.parent / f.name)
     foot_lim = ('Este panel es una <b>foto</b> de una corrida; se regenera sola dos veces al día (hacia las 8:00 y las 12:00, hora de Chile; GitHub puede atrasarla).' if WEB else
                 'Este panel es una <b>foto</b> de una corrida; no se actualiza solo (el sandbox del Artifact bloquea peticiones externas, por eso los datos van incrustados).')
     css = (HERE / "ui" / "style.css").read_text(encoding="utf-8")
@@ -1283,13 +1295,14 @@ def main():
 {css}
 </style>
 
-<header class="hero" id="hero" data-def="{DEF}" data-sky="{sky_key(first_models)}">
+<header class="hero" id="hero" data-emit="{emitido}" data-def="{DEF}" data-sky="{sky_key(first_models)}">
   {bgs}
   <div class="top">
     <button type="button" class="burger" id="btnMenu" aria-label="Menú"><i></i><i></i><i></i></button>
     <div class="stamp"><b>Emitido {emit_d} · {emit_h}</b><span>Open-Meteo · GFS + ICON</span></div>
   </div>
   <div class="hero-b">
+    <p class="stale" data-stale hidden></p>
     <p class="kicker">Pronóstico para vuelo a vela</p>
     {titles}
     {infos}
@@ -1307,6 +1320,7 @@ def main():
     {chips}
   </nav>
   <div class="narrow">
+    <p class="stale main" data-stale hidden></p>
     <div id="apreciacion" class="anchor">{apprs}</div>
     <button type="button" class="weekbtn" data-week>{ui_ico("cal")}Próximos 7 días</button>
     {carta_fig}

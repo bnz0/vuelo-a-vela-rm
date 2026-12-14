@@ -88,3 +88,9 @@ Las fotos de fondo (`img/`, de Unsplash) cambian según el día: `storm`, `cloud
 La apreciación responde «¿es recomendable volar?»: RECOMENDABLE / CON PRECAUCIÓN / POCO RECOMENDABLE según lluvia,
 sobredesarrollo y viento en despegue (con la hora desde la que aparece cada riesgo). La calidad del vuelo, la cizalla
 y el índice de predictibilidad (acuerdo GFS–ICON) van aparte. Cada modelo pesa según la cercanía de su celda.
+
+## App instalable (PWA)
+
+La web se puede instalar: en iPhone, Safari → Compartir → «Agregar a pantalla de inicio»; en Android, Chrome → menú →
+«Instalar app». `pwa/` tiene el manifiesto, el service worker y los íconos (180, 192 y 512 px); `build.py` los copia
+en el modo web. Sin conexión muestra el último pronóstico cargado, con aviso si es de otro día.
