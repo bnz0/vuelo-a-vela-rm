@@ -1026,22 +1026,24 @@ def _ticks(frac, n=10, cls=""):
 
 
 def html_week(days):
-    """Lista vertical (teléfono): por día, máx/mín, tres filas de marcas (nubes, lluvia, viento) y viento medio."""
+    """Lista vertical (teléfono): por día, máx/mín, cuatro filas de marcas (nubes, lluvia, viento, temp. máx) y viento medio."""
     rows = ['<div class="wk-key"><span><i class="k-cd"></i>nubes</span><span><i class="k-rn"></i>lluvia</span>'
-            '<span><i class="k-wn"></i>viento</span></div>']
+            '<span><i class="k-wn"></i>viento</span><span><i class="k-tm"></i>temp. máx</span></div>']
     for i, d in enumerate(days):
         ang = (d["wdir"] + 180) % 360
         arrow = (f'<svg class="wa" viewBox="-6 -6 12 12" style="transform:rotate({ang:.0f}deg)" aria-hidden="true">'
                  f'<path d="M0,5 V-4 M-3,-1.5 L0,-5 L3,-1.5" fill="none" stroke="currentColor" stroke-width="1.3" '
                  f'stroke-linecap="round" stroke-linejoin="round"/></svg>')
-        rain = f'{d["rain"]:.1f} mm' if d["rain"] >= 0.2 else "seco"
+        dry = "sin nubes" if d["cloud"] < 5 else "sin lluvia"   # nubosidad media 10–19 h
+        rain = f'{d["rain"]:.1f} mm' if d["rain"] >= 0.2 else dry
         rows.append(
             f'<div class="wk-r"><div class="wk-d"><small>{"hoy" if i == 0 else WD[d["date"].weekday()]} {d["date"].day:02d}</small>'
             f'<b>{d["tmax"]:.0f}°</b><em>{d["tmin"]:.0f}°</em></div>'
-            f'<div class="wk-t" role="img" aria-label="nubes {d["cloud"]:.0f} %, lluvia {d["rain"]:.1f} mm, viento {d["wind"]:.0f} km/h">'
+            f'<div class="wk-t" role="img" aria-label="nubes {d["cloud"]:.0f} %, lluvia {d["rain"]:.1f} mm, viento {d["wind"]:.0f} km/h, temperatura máxima {d["tmax"]:.0f} °C">'
             f'{_ticks(d["cloud"] / 100, cls="cd")}'
             f'{_ticks(math.sqrt(d["rain"] / 12) if d["rain"] >= 0.2 else 0, cls="rn")}'
-            f'{_ticks(d["wind"] / 40, cls="wn")}</div>'
+            f'{_ticks(d["wind"] / 40, cls="wn")}'
+            f'{_ticks(d["tmax"] / 40, cls="tm")}</div>'   # escala 0–40 °C: 4° por marca
             f'<div class="wk-w"><b>{arrow}{d["wind"]:.0f} km/h</b>{rain}</div></div>')
     return "".join(rows)
 
