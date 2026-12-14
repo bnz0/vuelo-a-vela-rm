@@ -110,6 +110,79 @@
   }
   apply();
 
+  // encuesta sobre el pronóstico (sólo web): si no hay señal, queda en el teléfono y se envía después
+  var enc=document.getElementById('encDlg');
+  if(enc){
+    var form=enc.querySelector('form'), msgEl=enc.querySelector('.enc-msg'), send=enc.querySelector('.enc-send');
+    var COLA='vav-encuestas', flushing=false;
+    var readQ=function(){ try{ return JSON.parse(localStorage.getItem(COLA))||[]; }catch(e){ return []; } };
+    var writeQ=function(q){ try{ localStorage.setItem(COLA,JSON.stringify(q)); return true; }catch(e){ return false; } };
+    var post=function(row){
+      return fetch(enc.dataset.url+'/rest/v1/encuestas',{method:'POST',body:JSON.stringify(row),
+        headers:{apikey:enc.dataset.key,'Content-Type':'application/json',Prefer:'return=minimal'}})
+        .then(function(r){
+          if(r.ok || r.status===409) return 'ok';   // 409: ya había llegado
+          return (r.status>=500 || r.status===429) ? 'later' : 'rejected';
+        }).catch(function(){ return 'later'; });
+    };
+    var flush=function(){
+      if(flushing) return;
+      var q=readQ(); if(!q.length) return;
+      flushing=true;
+      post(q[0]).then(function(res){
+        flushing=false;
+        if(res==='later') return;
+        writeQ(readQ().filter(function(x){ return x.envio!==q[0].envio; }));
+        flush();
+      });
+    };
+    var uuid=function(){
+      if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
+      return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g,function(){ return (Math.random()*16|0).toString(16); });
+    };
+    var dayOptions=function(){   // hoy y los 6 días anteriores, según la hora de Chile
+      var p={}; new Intl.DateTimeFormat('en-GB',{timeZone:'America/Santiago',day:'2-digit',month:'2-digit',year:'numeric'})
+        .formatToParts(new Date()).forEach(function(x){ p[x.type]=x.value; });
+      var today=Date.UTC(+p.year,+p.month-1,+p.day), html='';
+      for(var n=0;n<7;n++){
+        var d=new Date(today-n*86400000);
+        var label=d.toLocaleDateString('es-CL',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
+        html+='<option value="'+d.toISOString().slice(0,10)+'">'+(n===0?'Hoy, ':n===1?'Ayer, ':'')+label+'</option>';
+      }
+      form.elements.fecha.innerHTML=html;
+    };
+    var flew=function(){
+      var no=form.elements.volo.value==='no';
+      Array.prototype.forEach.call(form.querySelectorAll('[data-volo]'),function(f){ f.hidden=no; f.disabled=no; });
+    };
+    form.addEventListener('change',function(e){ if(e.target.name==='volo') flew(); msgEl.textContent=''; });
+    document.addEventListener('click',function(e){
+      if(!e.target.closest('[data-rate]')) return;
+      form.reset(); dayOptions(); flew(); msgEl.textContent=''; send.disabled=false;
+      form.elements.sitio.selectedIndex=+sel.site;
+      enc.showModal(); enc.scrollTop=0;
+    });
+    form.addEventListener('submit',function(e){
+      e.preventDefault();
+      var f=form.elements, volo=f.volo.value, nota=f.nota.value;
+      if(!volo || !nota){ msgEl.textContent='Marca si volaste y pon una nota.'; return; }
+      var flewIt=volo==='si';
+      var row={envio:uuid(),sitio:f.sitio.value,fecha:f.fecha.value,volo:flewIt,nota:+nota,
+        techo:(flewIt&&f.techo.value)||null, termicas:(flewIt&&f.termicas.value)||null, viento:f.viento.value||null,
+        sobredesarrollo:f.sobredesarrollo.value?f.sobredesarrollo.value==='si':null};
+      send.disabled=true; msgEl.textContent='Enviando…';
+      post(row).then(function(res){
+        if(res==='ok'){ msgEl.textContent='¡Gracias! Quedó registrado.'; return; }
+        if(res==='later' && writeQ(readQ().concat([row]))){
+          msgEl.textContent='Sin señal: quedó guardado en el teléfono y se enviará al volver la conexión.'; return;
+        }
+        msgEl.textContent='No se pudo registrar. Inténtalo más tarde.'; send.disabled=false;
+      });
+    });
+    window.addEventListener('online',flush);
+    flush();
+  }
+
   // sólo en la web publicada: app instalable, aviso de datos atrasados y recarga al volver
   if(window.MAP_LIVE){
     if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});

@@ -29,6 +29,11 @@ CL = ZoneInfo("America/Santiago")
 CARTA_URL = "https://web.directemar.cl/met/jturno/cartas/carta.jpg"
 CARTA_PAGE = "https://meteoarmada.directemar.cl/meteo/cartas-sinopticas/carta-de-superficie-blanco-y-negro"
 
+# Registro de pronósticos y encuesta (Supabase). La clave publicable es pública por diseño: con ella la
+# página sólo puede agregar encuestas; no puede leer ni modificar nada (ver supabase/esquema.sql).
+SUPABASE_URL = "https://sxrmxhetkgijorofzabp.supabase.co"
+SUPABASE_KEY = "sb_publishable_jEUzJ6uqTZxWQaxsur6fsw_-e-hrhjj"
+
 # clave, nombre, lat, lon, elev_despegue (m, del DEM salvo Vizcachas), nota
 SITES = [
     ("vizcachas", "Vizcachas",        -33.594000, -70.505000,  980, "Ladera W · Puente Alto / Camino al Volcán"),
@@ -1025,9 +1030,9 @@ def _ticks(frac, n=10, cls=""):
     return f'<span class="tk {cls}">{"".join(out)}</span>'
 
 
-def good_days(site, dates):
-    """Fechas recomendables para volar, con el mismo criterio del veredicto (ambos modelos)."""
-    good = set()
+def week_models(site, dates):
+    """Análisis de ambos modelos para cada fecha que los datos cubren: {fecha: [gfs, icon]}."""
+    out = {}
     for d in dates:
         try:
             ms = [analyse(site, d, m) for m in MODELS]
@@ -1035,9 +1040,57 @@ def good_days(site, dates):
             print("  sin análisis para", site[0], d)
             continue
         set_weights(ms)
-        if assess(ms)[1] == REC[0]:
-            good.add(d)
-    return good
+        out[d] = ms
+    return out
+
+
+def forecast_record(skey, date, j, ms):
+    """Lo que la app pronosticó para un sitio y un día, para contrastarlo después con las encuestas."""
+    risks, verdict, msg = assess(ms)
+
+    def r(x):
+        return None if x is None else round(x, 2)
+    mods = {a["mlabel"]: {
+        "peso": r(a["w"]), "veredicto": a["verdict"][0], "techo_m": r(a["ceiling"]), "base_nube_m": r(a["lcl_min"]),
+        "termicas_ms": r(a["wbar"]), "termicas_max_ms": r(a["wmax"]), "viento_superficie_kmh": r(a["w10_bar"]),
+        "rachas_kmh": r(a["gust_max"]), "viento_banda_kmh": r(a["wmean"]), "viento_tope_kmh": r(a["wtop"]),
+        "viento_tope_dir": r(a["wtop_dir"]), "lluvia_mm": r(a["rain_day"]), "cape": r(a["cape_day"]),
+        "sobredesarrollo": a["overdev"][0], "calidad": a["quality"][0], "cizalla": a["shear"],
+        "altura": [[x["alt"], r(x["wd"]), r(x["kmh_val"])] for x in a["rows"]],
+    } for a in ms}
+    return {"sitio": skey, "fecha": date, "veredicto": verdict[0], "mensaje": msg,
+            "riesgo": {"lluvia": risks["rain"][0], "sobredesarrollo": risks["storm"][0], "viento": risks["wind"][0]},
+            "techo_m": r(wavg(ms, "ceiling")), "termicas_ms": r(wavg(ms, "wbar")),
+            "rachas_kmh": r(wavg(ms, "gust_max")), "viento_banda_kmh": r(wavg(ms, "wmean")),
+            "predictibilidad": predictability(ms, j)[0], "modelos": mods}
+
+
+def survey_html():
+    """Encuesta sobre el pronóstico. Sólo en la web publicada (el Artifact no puede hacer envíos)."""
+    def opts(name, pairs):
+        return '<div class="opts">' + "".join(
+            f'<label><input type="radio" name="{name}" value="{v}"><span>{t}</span></label>' for v, t in pairs) + '</div>'
+
+    def q(title, body, extra=""):
+        return f'<fieldset{extra}><legend>{title}</legend>{body}</fieldset>'
+    sites = "".join(f'<option value="{s[0]}">{esc(s[1])} ({CODES[s[0]]})</option>' for s in SITES)
+    stars = "".join(f'<input type="radio" name="nota" value="{n}" id="nota{n}">'
+                    f'<label for="nota{n}" aria-label="{n} de 5">★</label>' for n in (5, 4, 3, 2, 1))
+    return (f'<dialog class="sheetdlg enc" id="encDlg" aria-label="Califica el pronóstico" '
+            f'data-url="{SUPABASE_URL}" data-key="{SUPABASE_KEY}">'
+            '<div class="map-h"><div><b>Califica el pronóstico</b><span>anónimo · 30 segundos</span></div>'
+            '<button type="button" data-close>Cerrar</button></div>'
+            '<form class="card" novalidate>'
+            f'<div class="enc-2"><label>Despegue<select name="sitio">{sites}</select></label>'
+            '<label>Día<select name="fecha"></select></label></div>'
+            + q("¿Volaste?", opts("volo", [("si", "Sí, volé"), ("no", "Fui y no se pudo")]))
+            + q("Nota al pronóstico", f'<div class="stars">{stars}</div>')
+            + '<p class="enc-hint">Comparado con lo que decía la app:</p>'
+            + q("Techo", opts("techo", [("menor", "Más bajo"), ("igual", "Acertó"), ("mayor", "Más alto")]), " data-volo")
+            + q("Térmicas", opts("termicas", [("menor", "Más débiles"), ("igual", "Acertó"), ("mayor", "Más fuertes")]), " data-volo")
+            + q("Viento", opts("viento", [("menor", "Menos"), ("igual", "Acertó"), ("mayor", "Más")]))
+            + q("¿Hubo sobredesarrollo?", opts("sobredesarrollo", [("si", "Sí"), ("no", "No")]))
+            + '<p class="enc-msg" role="status"></p><button type="submit" class="enc-send">Enviar</button></form></dialog>')
 
 
 def html_week(days, good=()):
@@ -1259,13 +1312,20 @@ def main():
                "Cifras: máxima / mínima en °C. ★ = sin riesgo de lluvia, sobredesarrollo ni viento fuerte (GFS + ICON). "
                "Pronóstico GFS en superficie: la confianza baja desde el día 4–5.")
     weeks = ""
+    record = []
     for i, s_ in enumerate(SITES):
         wd = week_days(s_[0])
         if wd:
+            analysed = week_models(s_, [d["date"].isoformat() for d in wd])
+            for d_, ms_ in analysed.items():
+                j_ = (datetime.date.fromisoformat(d_) - _BASE).days
+                if j_ == 0:   # se registra sólo el pronóstico del mismo día
+                    record.append(forecast_record(s_[0], d_, j_, ms_))
+            good = {d_ for d_, ms_ in analysed.items() if assess(ms_)[1] == REC[0]}
             weeks += (f'<section class="wk" data-site="{i}"{"" if i == DEF else " hidden"}>'
                       f'<div class="map-h"><div><b>Próximos 7 días {ttmark(wk_help)}</b><span>{esc(s_[1])}</span></div>'
                       f'<button type="button" data-close>Cerrar</button></div>'
-                      f'<div class="card wk-in">{html_week(wd, good_days(s_, [d["date"].isoformat() for d in wd]))}</div></section>')
+                      f'<div class="card wk-in">{html_week(wd, good)}</div></section>')
 
     apprs = ""
     for i, s in enumerate(SITES):
@@ -1280,6 +1340,8 @@ def main():
             for n, md in enumerate(MODELS):
                 panels += render_site(data[(s[0], day, md[0])], i, j, n)
 
+    rate_menu = '<button type="button" data-rate>Calificar el pronóstico</button>' if WEB else ''
+    rate_btn = '<button type="button" class="weekbtn" data-rate>★ ¿Volaste? Califica el pronóstico</button>' if WEB else ''
     upd_btn = '' if WEB else '<button type="button" id="btnUpdate">Actualizar pronóstico</button>'
     upd_dlg = '' if WEB else f'''<dialog id="dlgUpdate" class="upd-dlg">
   <form method="dialog">
@@ -1309,6 +1371,9 @@ def main():
         for f in (HERE / "pwa").iterdir():
             if not f.name.startswith("."):
                 shutil.copy(f, OUT.parent / f.name)
+        stamp = datetime.datetime.fromtimestamp(first.stat().st_mtime, CL).isoformat(timespec="seconds")
+        (OUT.parent / "pronostico.json").write_text(
+            json.dumps({"emitido": stamp, "pronosticos": record}, ensure_ascii=False), encoding="utf-8")
     foot_lim = ('Este panel es una <b>foto</b> de una corrida; se regenera sola dos veces al día (hacia las 8:00 y las 12:00, hora de Chile; GitHub puede atrasarla).' if WEB else
                 'Este panel es una <b>foto</b> de una corrida; no se actualiza solo (el sandbox del Artifact bloquea peticiones externas, por eso los datos van incrustados).')
     css = (HERE / "ui" / "style.css").read_text(encoding="utf-8")
@@ -1356,6 +1421,7 @@ def main():
     <p class="stale main" data-stale hidden></p>
     <div id="apreciacion" class="anchor">{apprs}</div>
     <button type="button" class="weekbtn" data-week>{ui_ico("cal")}Próximos 7 días</button>
+    {rate_btn}
     {carta_fig}
   </div>
   <details id="detalle" class="fold anchor">
@@ -1392,6 +1458,7 @@ def main():
     <a href="#hero">Inicio</a>
     <a href="#apreciacion">Apreciación del día</a>
     <button type="button" data-week>Próximos 7 días</button>
+    {rate_menu}
     <a href="#carta">Carta sinóptica</a>
     <a href="#detalle">Detalle por modelo</a>
     {upd_btn}
@@ -1399,6 +1466,7 @@ def main():
   </nav>
 </dialog>
 {upd_dlg}
+{survey_html() if WEB else ""}
 
 <script type="application/json" id="mapdata">{map_json}</script>
 <script>window.MAP_LIVE={"true" if WEB else "false"};</script>

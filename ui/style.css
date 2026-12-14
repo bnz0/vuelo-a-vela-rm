@@ -299,3 +299,25 @@ dialog.sheetdlg{margin:auto auto calc(env(safe-area-inset-bottom,0px) + 8px);wid
 /* aviso de pronóstico atrasado o sin conexión */
 .stale{margin:0 0 10px;padding:8px 14px;border-radius:14px;background:var(--cau);color:#141a0d;font-size:12.5px;font-weight:600;line-height:1.4}
 .stale.main{margin:12px 0 0;text-align:center}
+
+/* encuesta */
+.enc form{padding:14px 16px 16px}
+.enc fieldset{border:0;padding:0;margin:14px 0 0;min-width:0}
+.enc fieldset[hidden]{display:none}
+.enc legend,.enc-2 label{font-size:12px;font-weight:600;color:var(--ink-dim);padding:0;margin-bottom:6px}
+.enc-2{display:flex;gap:8px}
+.enc-2 label{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.enc-2 select{width:100%;min-height:42px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);padding:6px 10px;font-weight:600;font-size:13px}
+.opts{display:flex;gap:6px}
+.opts label{flex:1;position:relative}
+.opts input,.stars input{position:absolute;opacity:0;width:1px;height:1px}
+.opts span{display:flex;align-items:center;justify-content:center;min-height:42px;padding:6px 4px;border:1px solid var(--line);border-radius:14px;text-align:center;font-weight:600;font-size:13px;line-height:1.2;cursor:pointer}
+.opts input:checked+span{background:var(--lime);border-color:var(--lime);color:#141a0d}
+.opts input:focus-visible+span,.stars input:focus-visible+label{outline:2px solid var(--lime);outline-offset:2px}
+.stars{display:flex;flex-direction:row-reverse;justify-content:flex-end;gap:4px}
+.stars label{font-size:34px;line-height:1.1;padding:0 5px;color:#ffffff26;cursor:pointer}
+.stars input:checked~label{color:var(--lime)}
+.enc-hint{margin:18px 0 -6px;font-size:12px;color:var(--ink-dim)}
+.enc-msg{margin:14px 0 8px;min-height:20px;text-align:center;font-weight:600;font-size:13px;color:var(--sky)}
+.enc-send{width:100%;min-height:46px;border:0;border-radius:999px;background:var(--lime);color:#141a0d;font-weight:700;font-size:15px}
+.enc-send:disabled{opacity:.45}

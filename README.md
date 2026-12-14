@@ -95,3 +95,12 @@ y el índice de predictibilidad (acuerdo GFS–ICON) van aparte. Cada modelo pes
 La web se puede instalar: en iPhone, Safari → Compartir → «Agregar a pantalla de inicio»; en Android, Chrome → menú →
 «Instalar app». `pwa/` tiene el manifiesto, el service worker y los íconos (180, 192 y 512 px); `build.py` los copia
 en el modo web. Sin conexión muestra el último pronóstico cargado, con aviso si es de otro día.
+
+## Registro de pronósticos y encuesta
+
+La web publica `pronostico.json` (lo pronosticado para hoy, por despegue y modelo). Una base en Supabase lo lee
+cada hora y guarda un registro por despegue y día: el emitido ese mismo día (la última corrida hasta las 14:00). La encuesta «¿Volaste?» es anónima: la página sólo puede agregar respuestas, no leerlas.
+El esquema está en `supabase/esquema.sql`. Los datos no viven en este repositorio.
+
+El plan gratuito de Supabase pausa los proyectos con poca actividad durante 7 días: si pasa, se reactiva desde su
+panel (las encuestas enviadas mientras tanto quedan en el teléfono y se reintentan).
