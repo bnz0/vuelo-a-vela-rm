@@ -77,6 +77,21 @@
   document.getElementById('mapClose').addEventListener('click',function(){ mapDlg.close(); });
   mapDlg.addEventListener('click',function(e){ if(e.target===mapDlg) mapDlg.close(); });
 
+  // ventanas: 7 días, y curva térmica / viento por altura (se copian desde su <template> al abrir)
+  var weekDlg=document.getElementById('weekDlg'), popDlg=document.getElementById('popDlg'), popBody=document.getElementById('popBody');
+  document.addEventListener('click',function(e){
+    if(e.target.closest('[data-week]')) weekDlg.showModal();
+    var p=e.target.closest('[data-pop]');
+    if(p){
+      var tpl=p.closest('.site').querySelector('template[data-tpl="'+p.dataset.pop+'"]');
+      popBody.textContent=''; popBody.appendChild(tpl.content.cloneNode(true)); popDlg.showModal(); popDlg.scrollTop=0;
+    }
+    if(e.target.closest('[data-close]')) e.target.closest('dialog').close();
+    if(e.target===weekDlg || e.target===popDlg) e.target.close();
+    if(e.target.closest('a[href="#detalle"]')) document.getElementById('detalle').open=true;
+  });
+  popDlg.addEventListener('close',function(){ if(!popDlg.open) popBody.textContent=''; });
+
   var menu=document.getElementById('menu');
   document.getElementById('btnMenu').addEventListener('click',function(){ menu.showModal(); });
   menu.addEventListener('click',function(e){ if(e.target===menu || e.target.closest('a,button')) menu.close(); });

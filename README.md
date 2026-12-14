@@ -84,3 +84,7 @@ Ajustar a los despegues exactos que uses.
 
 Pensada primero para teléfono. Estilos y comportamiento en `ui/style.css` y `ui/app.js` (se incrustan al generar).
 Las fotos de fondo (`img/`, de Unsplash) cambian según el día: `storm`, `cloudy` o `clear`.
+
+La apreciación responde «¿es recomendable volar?»: RECOMENDABLE / CON PRECAUCIÓN / POCO RECOMENDABLE según lluvia,
+sobredesarrollo y viento en despegue (con la hora desde la que aparece cada riesgo). La calidad del vuelo, la cizalla
+y el índice de predictibilidad (acuerdo GFS–ICON) van aparte. Cada modelo pesa según la cercanía de su celda.

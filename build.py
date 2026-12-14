@@ -207,6 +207,43 @@ def ti_top(pts, t_surf, elev):
         z += 40
     return elev + 6000
 
+def _uv(spd, d):
+    return -spd * math.sin(math.radians(d)), -spd * math.cos(math.radians(d))
+
+def _spd_dir(u, v):
+    return math.hypot(u, v), math.degrees(math.atan2(-u, -v)) % 360
+
+def shear_analysis(h, i, elev, top=4500):
+    """Cizalla del viento: altura donde el viento gira de sur (valle) a norte y diferencia vectorial
+    entre 300 m bajo y 300 m sobre ese punto. También la capa de máxima diferencia."""
+    w = [(elev + 10, *_uv(h["wind_speed_10m"][i], h["wind_direction_10m"][i]))]
+    for L in LEVELS:
+        gh, sp, wd = (h[f"{k}_{L}hPa"][i] for k in ("geopotential_height", "wind_speed", "wind_direction"))
+        if gh is not None and sp is not None and gh > elev + 100:
+            w.append((gh, *_uv(sp, wd)))
+    w.sort()
+    def at(z):
+        if z <= w[0][0]: return w[0][1], w[0][2]
+        for (z0, u0, v0), (z1, u1, v1) in zip(w, w[1:]):
+            if z0 <= z <= z1:
+                f = (z - z0) / (z1 - z0) if z1 != z0 else 0
+                return u0 + f * (u1 - u0), v0 + f * (v1 - v0)
+        return w[-1][1], w[-1][2]
+    def layer(z):
+        a, b = at(z - 300), at(z + 300)
+        return {"z": z, "delta": math.hypot(b[0] - a[0], b[1] - a[1]), "below": _spd_dir(*a), "above": _spd_dir(*b)}
+    zs = list(range(int(elev) + 100, top + 1, 50))
+    rot = next((layer(z) for p, z in zip(zs, zs[1:]) if at(p)[1] > 0 >= at(z)[1]), None)   # v>0 = viento sur
+    return {"rot": rot, "max": max((layer(z) for z in zs), key=lambda x: x["delta"])}
+
+def shear_cat(delta):
+    return ("DÉBIL", "go") if delta < 10 else ("MODERADA", "cau") if delta < 20 else ("FUERTE", "no")
+
+
+SEV = {"go": 0, "cau": 1, "no": 2}
+# la pregunta no es si se puede volar, sino si es recomendable
+REC = [("RECOMENDABLE", "go"), ("CON PRECAUCIÓN", "cau"), ("POCO RECOMENDABLE", "no")]
+
 def day_indices(t, day):
     return [k for k, ts in enumerate(t) if ts.startswith(day) and 8 <= int(ts[11:13]) <= 21]
 
@@ -340,11 +377,11 @@ def analyse(site, day, model):
     if gust_max is None:
         surf = ("n/d", None, "el modelo no entrega rachas")
     elif gust_max >= 38 or w10_bar >= 25:
-        surf = ("FUERTE", "no", "lanzamiento y aterrizaje comprometidos")
+        surf = ("FUERTE", "no", "")
     elif gust_max >= 26 or w10_bar >= 16:
-        surf = ("MODERADO", "cau", "exige técnica de despegue y atención en el aterrizaje")
+        surf = ("MODERADO", "cau", "")
     else:
-        surf = ("SUAVE", "go", "condiciones de superficie manejables")
+        surf = ("SUAVE", "go", "")
 
     cape = h["cape"][i18] or 0
     cape_day = max((h["cape"][k] or 0) for k in di)
@@ -352,16 +389,16 @@ def analyse(site, day, model):
     ccmid = max((h["cloud_cover_mid"][k] or 0) for k in di)
     cchigh = max((h["cloud_cover_high"][k] or 0) for k in di)
     if cape_day >= 300 or (li is not None and li <= -3):
-        overdev = ("ALTO", "no", "Posibles cumulonimbos / sobredesarrollo en la tarde. Vigilar el crecimiento vertical.")
+        overdev = ("ALTO", "no", "Probable sobredesarrollo en la tarde.")
     elif cape_day >= 120 or (li is not None and li <= -1) or (ccmid >= 55 and cumulus):
-        overdev = ("MODERADO", "cau", "Los cúmulos pueden crecer sobre el relieve. Aterrizar si se aplanan las bases o se oscurecen.")
+        overdev = ("MODERADO", "cau", "Posible crecimiento vertical de cúmulos sobre el relieve.")
     else:
-        overdev = ("BAJO", "go", "Atmósfera estable en niveles medios; sin señales de sobredesarrollo.")
+        overdev = ("BAJO", "go", "Sin señales de sobredesarrollo.")
 
     if cumulus:
         nubes = f"Cúmulos de buen tiempo, base ~{round(lcl_min, -1):.0f} m MSL."
     elif cchigh >= 40:
-        nubes = f"Térmica azul; nubosidad alta {round(cchigh)}% que puede recortar la radiación."
+        nubes = f"Térmica azul; nubosidad alta {round(cchigh)}%."
     else:
         nubes = "Térmica azul (sin cúmulos que marquen la ascendencia)."
 
@@ -373,7 +410,7 @@ def analyse(site, day, model):
     pp = [h.get("precipitation_probability", [None] * len(t))[k] for k in fly]
     pp = [x for x in pp if x is not None]
     rain_prob = max(pp) if pp else None
-    if rain_fly >= 1.0 or (rain_prob is not None and rain_prob >= 60):
+    if rain_fly >= 1.0 or rain_day > 1.0 or (rain_prob is not None and rain_prob >= 60):
         rain = ("PROBABLE", "no")
     elif rain_day >= 0.2 or (rain_prob is not None and rain_prob >= 25):
         rain = ("POSIBLE", "cau")
@@ -398,30 +435,43 @@ def analyse(site, day, model):
     else:
         synop.append("Situación sinóptica sin forzamiento marcado.")
     if band < 400:
-        synop.append(f"Banda de trabajo estrecha (~{band:.0f} m sobre el despegue): día de vuelo corto y local.")
+        synop.append(f"Banda de trabajo estrecha (~{band:.0f} m sobre el despegue).")
     elif band < 900:
         synop.append(f"Banda de trabajo moderada (~{band:.0f} m sobre el despegue).")
     else:
         synop.append(f"Buena banda de trabajo (~{band:.0f} m sobre el despegue).")
     if wmean >= 25:
-        synop.append("Viento fuerte en cota de vuelo: penetración comprometida para parapente; atención al sotavento del relieve.")
+        synop.append("Viento fuerte en cota de vuelo.")
     elif wmean >= 15:
-        synop.append("Viento moderado en altura: exige atención a la penetración y a los rotores a sotavento.")
+        synop.append("Viento moderado en altura.")
     if wbar < 1.3:
-        synop.append("Ascendencias débiles y angostas: conviene esperar las horas centrales y volar ligero.")
+        synop.append("Ascendencias débiles.")
     if gust_max is not None and gust_max >= 26:
         gf = f" (factor {gust_factor:.1f})" if gust_factor and gust_factor >= 1.15 else ""
-        synop.append(f"Rachas en superficie hasta {round(gust_max)} km/h hacia las {gust_hour:02d}:00{gf}: "
-                     f"despegue y aterrizaje exigentes, sobre todo con la térmica activa.")
+        synop.append(f"Rachas en superficie hasta {round(gust_max)} km/h hacia las {gust_hour:02d}:00{gf}.")
 
+    # calidad del vuelo: sólo térmicas, banda de trabajo y viento en altura (los riesgos van aparte)
     score = 0
     score += 2 if wbar >= 2.2 else 1 if wbar >= 1.4 else 0
     score += 2 if band >= 900 else 1 if band >= 400 else 0
     score += 2 if wmean < 15 else 1 if wmean < 25 else 0
-    score -= 2 if overdev[1] == "no" else 0
-    score -= 2 if surf[1] == "no" else 1 if surf[1] == "cau" else 0
-    score -= 2 if rain_day > 1.0 else 0          # más de 1 mm en el día
-    verdict = ("VOLABLE", "go") if score >= 5 else ("MARGINAL", "cau") if score >= 3 else ("POCO VOLABLE", "no")
+    quality = ("BUENA", "go") if score >= 5 else ("REGULAR", "cau") if score >= 3 else ("BAJA", "no")
+
+    # desde qué hora aparece cada riesgo (primera hora 8–21 que alcanza el umbral de su nivel)
+    def first_hour(cond):
+        return next((int(t[k][11:13]) for k in di if cond(k)), None)
+    val = lambda key, k: h[key][k] or 0
+    pp_at = lambda k: (h.get("precipitation_probability") or [None] * len(t))[k] or 0
+    rain_t = first_hour(lambda k: val("precipitation", k) >= 0.1 or pp_at(k) >= (60 if rain[1] == "no" else 25))
+    c_lim, l_lim = (300, -3) if overdev[1] == "no" else (120, -1)
+    storm_t = first_hour(lambda k: val("cape", k) >= c_lim
+                         or (h["lifted_index"][k] is not None and h["lifted_index"][k] <= l_lim)
+                         or (overdev[1] == "cau" and val("cloud_cover_mid", k) >= 55))
+    g_lim, w_lim = (38, 25) if surf[1] == "no" else (26, 16)
+    wind_t = first_hour(lambda k: val("wind_gusts_10m", k) >= g_lim or val("wind_speed_10m", k) >= w_lim)
+    risk = {"rain": (SEV[rain[1]], rain_t), "storm": (SEV[overdev[1]], storm_t),
+            "wind": (SEV.get(surf[1], 1), wind_t)}
+    shear = shear_analysis(h, i18, elev)
 
     return dict(skey=skey, name=name, note=note, elev_real=elev_real, elev_model=elev,
                mlabel=mlabel, top_src=top_src, cell_km=_km(lat, lon, d["latitude"], d["longitude"]), w=1.0,
@@ -433,7 +483,7 @@ def analyse(site, day, model):
                wpk=wpk, wpk_z=wpk_z, band_lo=band_lo, band_hi=band_hi,
                pen_ave=pen_ave, pen_max=pen_max, cape=cape, li=li, overdev=overdev,
                w10_bar=w10_bar, gust_max=gust_max, gust_hour=gust_hour, gust_factor=gust_factor, surf=surf,
-               nubes=nubes, synop=synop, verdict=verdict, cape_day=cape_day,
+               nubes=nubes, synop=synop, verdict=REC[max(sv for sv, _ in risk.values())], quality=quality, risk=risk, shear=shear, cape_day=cape_day,
                rain_day=rain_day, rain_fly=rain_fly, rain_hrs=rain_hrs, rain_prob=rain_prob, rain=rain,
                wtop=wtop, wtop_dir=wtop_dir, wtop_rate=wtop_rate, therm=therm)
 
@@ -518,6 +568,12 @@ def svg_chart(a):
     if a["cumulus"]:
         p.append(f'<path d="{path("lcl")}" fill="none" stroke="var(--lcl-line)" stroke-width="2" stroke-dasharray="5 4"/>')
 
+    rot = a["shear"]["rot"]
+    if rot and zmin < rot["z"] < zmax:
+        yz = Y(rot["z"])
+        p.append(f'<g class="shear"><line x1="{ml}" y1="{yz:.1f}" x2="{ml+pw}" y2="{yz:.1f}"/>'
+                 f'<text x="{ml+pw-6}" y="{yz-5:.1f}" text-anchor="end">cizalla {round(rot["z"], -2):.0f} m</text></g>')
+
     # --- precipitación: barras azules desde el terreno hacia arriba ---
     pr_max = max((pt["pr"] for pt in prof), default=0)
     if pr_max >= 0.1:
@@ -550,10 +606,9 @@ def esc(s): return html.escape(str(s))
 
 # qué significa cada casilla y cómo se calcula — texto de los tooltips (i)
 HELP = {
- "veredicto": "Síntesis VOLABLE / MARGINAL / POCO VOLABLE a partir de un puntaje: suma por "
-   "velocidad vertical (w*), por ancho de la banda de trabajo y por viento suave en cota; "
-   "resta por sobredesarrollo alto, por lluvia de más de 1 mm en el día y por viento de superficie "
-   "fuerte o muy racheado.",
+ "veredicto": "RECOMENDABLE / CON PRECAUCIÓN / POCO RECOMENDABLE según el riesgo de lluvia, sobredesarrollo "
+   "y viento en despegue. La calidad (BUENA / REGULAR / BAJA) va aparte y suma por "
+   "velocidad vertical (w*), por ancho de la banda de trabajo y por viento suave en cota.",
  "despegue": "Temperatura y humedad del aire a 2 m que el modelo pronostica para el día "
    "seleccionado: máxima / mínima, hora de la máxima, rango de humedad relativa y punto de rocío "
    "al mediodía. Referencia para vestimenta, densidad del aire y margen hasta la saturación.",
@@ -598,7 +653,7 @@ def tile(label, value, sub="", sev=None, help=""):
     return (f'<div class="tile"{cls}><div class="tile-l">{esc(label)}{ttmark(help)}</div>'
             f'<div class="tile-v">{value}</div>{s}</div>')
 
-def render_site(a, i, j, m, carta_fig=""):
+def render_site(a, i, j, m):
     v, vs = a["verdict"]
     win = f'{a["win"][0]:02d}:00–{a["win"][1]:02d}:00' if a["win"] else "sin ventana"
     base_txt = f'{round(a["lcl_min"], -1):.0f} m' if a["cumulus"] else "azul"
@@ -613,7 +668,7 @@ def render_site(a, i, j, m, carta_fig=""):
               else 'n/d'),
              ((f'media / racha máx {a["gust_hour"]:02d}h'
                + (f' · factor {a["gust_factor"]:.1f}' if a["gust_factor"] and a["gust_factor"] >= 1.15 else '')
-               + f' · {a["surf"][2]}')
+               + (f' · {a["surf"][2]}' if a["surf"][2] else ''))
               if a["gust_max"] is not None else a["surf"][2]),
              a["surf"][1], help=HELP["sup"])
     t_wstar = tile("Velocidad vertical", f'{a["wbar"]:.1f}<span class="u">m/s</span>', f'máx ~{a["wmax"]:.1f} · neto útil ~{a["netto_bar"]:.1f} m/s', help=HELP["wstar"])
@@ -621,7 +676,7 @@ def render_site(a, i, j, m, carta_fig=""):
     t_cota = tile("Viento en la banda", f'{round(a["wmean"])}<i>/</i>{round(a["wpk"])}<span class="u">km/h</span>',
                   f'medio / máx entre {a["band_lo"]:.0f} y {a["band_hi"]:.0f} m MSL (despegue → techo) · pico a ~{round(a["wpk_z"], -2):.0f} m',
                   help=HELP["cota"])
-    t_veredicto = tile("Veredicto", esc(v), a["note"], vs, help=HELP["veredicto"])
+    t_veredicto = tile("Recomendación", f'<span class="rec">{esc(v)}</span>', a["note"], vs, help=HELP["veredicto"])
     tiles = "".join([t_techo, t_ventana, t_despegue, t_sup, t_wstar, t_base, t_cota, t_veredicto])
     trow = "".join(
         f'<tr><td class="alt">{r["alt"]} <i>({r["hpa"]})</i></td>'
@@ -639,8 +694,11 @@ def render_site(a, i, j, m, carta_fig=""):
     return f'''<section class="site" id="site-{i}-{j}-{m}"{hidden}>
   {wnote}
   <div class="tiles">{tiles}</div>
-  <div class="grid2">
-    <div class="colL">
+  <div class="popbtns">
+    <button type="button" data-pop="chart">Curva térmica</button>
+    <button type="button" data-pop="wind">Viento y temperatura por altura</button>
+  </div>
+  <template data-tpl="chart">
     <figure class="chart">
       <figcaption>Curva térmica — banda de trabajo (despegue → techo), hora local · modelo {esc(a["mlabel"])}</figcaption>
       {svg_chart(a)}
@@ -650,21 +708,20 @@ def render_site(a, i, j, m, carta_fig=""):
         {'<span><i class="sw-lcl"></i>base de cúmulos</span>' if a["cumulus"] else ''}
         <span class="cc-key">nubosidad <i style="opacity:.14"></i><i style="opacity:.28"></i><i style="opacity:.46"></i><i style="opacity:.64"></i><i style="opacity:.82"></i> 10→100 %</span>
         <span><i class="sw-precip"></i>lluvia</span>
+        {'<span><i class="sw-shear"></i>cizalla</span>' if a["shear"]["rot"] else ''}
       </div>
     </figure>
-    {carta_fig}
-    </div>
-    <div class="panels">
+  </template>
+  <template data-tpl="wind">
       <div class="panel">
-        <h4>Viento y temperatura pronosticados · 14:00 local (18 UTC)</h4>
+        <h4>Viento y temperatura pronosticados · 14:00 local (17 UTC)</h4>
         <table class="wt">
           <thead><tr><th>Altitud<br><span>m MSL · hPa</span></th><th>Dirección<br><span>de dónde · ➜ hacia</span></th><th>Viento<br><span>km/h</span></th><th>Temp<br><span>°C</span></th></tr></thead>
           <tbody>{trow}</tbody>
         </table>
         <p class="fine">QNH {a["qnh"]} hPa · T.máx {a["tmax"]:.0f}°C a las {a["hour_tmax"]:02d}:00 · despegue ≈ {a["elev_real"]} m (DEM del modelo {a["elev_model"]:.0f} m) · viento: más naranja = más fuerte · temp subrayada = bajo 0 °C</p>
       </div>
-    </div>
-  </div>
+  </template>
 </section>'''
 
 
@@ -674,6 +731,7 @@ ICONS = {
  "wind":  '<path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7"/>',
  "top":   '<path d="M4 4h16"/><path d="M12 20V8"/><path d="M7.5 12.5 12 8l4.5 4.5"/>',
  "therm": '<path d="M12 21c-4-3-4-6 0-9s4-6 0-9"/><path d="M7 19c-2.5-2-2.5-4 0-6"/><path d="M17 19c2.5-2 2.5-4 0-6"/>',
+ "shear": '<path d="M4 7h13l-3-3M17 7l-3 3"/><path d="M20 17H7l3-3M7 17l3 3"/>',
  "clock": '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
 }
 
@@ -688,8 +746,6 @@ def ap_row(icon, label, value, chip, text, extra=""):
             f'<div class="ap-v">{value}</div>'
             f'<span class="ap-chip" data-sev="{sev}">{esc(w)}</span>'
             f'<p class="ap-t">{text}</p>{extra}</div>')
-
-SEV = {"go": 0, "cau": 1, "no": 2}
 
 def set_weights(models):
     """Peso de cada modelo ∝ 1 / distancia de su celda al despegue (mínimo 1 km), normalizado a 1."""
@@ -724,6 +780,60 @@ def wwin(models):
     return (round(sum(a["w"] * a["win"][0] for a in models)),
             round(sum(a["w"] * a["win"][1] for a in models)))
 
+def risk_of(models, key):
+    """Un riesgo combinado. «Probable» (nivel 2) si lo ven en alto modelos con al menos la mitad del peso;
+    «posible» (nivel 1) si lo ve en alto sólo un modelo minoritario o la severidad ponderada llega a media.
+    Devuelve (nivel, hora de inicio, etiquetas de los modelos que lo ven)."""
+    p_high = sum(a["w"] for a in models if a["risk"][key][0] == 2)
+    q = sum(a["w"] * a["risk"][key][0] for a in models)
+    level = 2 if p_high >= 0.5 else 1 if (p_high > 0 or q >= 0.5) else 0
+    if not level:
+        return 0, None, []
+    top = max(a["risk"][key][0] for a in models)
+    seen = [a for a in models if a["risk"][key][0] == top]
+    hour = max(seen, key=lambda a: a["w"])["risk"][key][1]
+    return level, hour, ([a["mlabel"] for a in seen] if len(seen) < len(models) else [])
+
+def assess(models):
+    """¿Es recomendable volar? Riesgos de lluvia, tormentas y viento en despegue con su hora de inicio."""
+    risks = {k: risk_of(models, k) for k in ("rain", "storm", "wind")}
+    level = max(r[0] for r in risks.values())
+    msgs = []
+    for key, (lv, hour, who) in risks.items():
+        if not lv:
+            continue
+        word = "probable" if lv == 2 else "posible"
+        name = {"rain": "lluvia", "storm": "sobredesarrollo",
+                "wind": "viento fuerte en despegue" if lv == 2 or any(a["risk"]["wind"][0] == 2 for a in models)
+                        else "viento moderado en despegue"}[key]
+        msgs.append(f"{word} {name}" + (f" desde las {hour:02d} h" if hour is not None else ""))
+    msg = " · ".join(msgs) if msgs else "sin riesgo de lluvia, tormentas ni viento fuerte"
+    return risks, REC[level], msg[0].upper() + msg[1:]
+
+def predictability(models, j):
+    """Índice 0–100 de predictibilidad: cuánto coinciden los dos modelos, descontado por la anticipación.
+    Mide acuerdo entre modelos, no acierto verificado."""
+    a, b = models[0], models[1]
+    dprob = abs(a["rain_prob"] - b["rain_prob"]) / 60 if None not in (a["rain_prob"], b["rain_prob"]) else 0
+    dgust = abs(a["gust_max"] - b["gust_max"]) / 25 if None not in (a["gust_max"], b["gust_max"]) else 0.5
+    ua, ub = _uv(a["wtop"], a["wtop_dir"]), _uv(b["wtop"], b["wtop_dir"])
+    comps = [("lluvia", .25, max(abs(a["rain_day"] - b["rain_day"]) / 5, dprob)),
+             ("viento en superficie", .20, dgust),
+             ("viento en altura", .20, math.hypot(ua[0] - ub[0], ua[1] - ub[1]) / 25),
+             ("techo", .15, abs(a["ceiling"] - b["ceiling"]) / 800),
+             ("térmicas", .10, abs(a["wbar"] - b["wbar"]) / 1.2),
+             ("tormentas", .10, abs(SEV[a["overdev"][1]] - SEV[b["overdev"][1]]) / 2)]
+    score = sum(w * (1 - min(d, 1)) for _, w, d in comps)
+    idx = round(100 * score * (1.0, 0.9, 0.8)[min(j, 2)])
+    name, _, d = max(comps, key=lambda c: c[1] * min(c[2], 1))
+    cat = ("ALTA", "go") if idx >= 70 else ("MEDIA", "cau") if idx >= 50 else ("BAJA", "no")
+    return idx, cat, (name if d >= 0.35 else None)
+
+PRED_HELP = ("Cuánto coinciden GFS e ICON en lluvia (25 %), viento en superficie (20 %), viento en altura (20 %), "
+             "techo (15 %), térmicas (10 %) y tormentas (10 %), con un descuento de 10 % por cada día de "
+             "anticipación. ALTA desde 70 %, MEDIA desde 50 %. Mide acuerdo entre modelos, no aciertos "
+             "comprobados: los dos pueden equivocarse a la vez.")
+
 def render_appr(models, i, j, daylabel):
     """Una sola apreciación con todos los modelos, ponderados por la cercanía de su celda al despegue:
     cifras = promedio ponderado; chips y veredicto = el nivel que resulta de la severidad ponderada."""
@@ -735,15 +845,23 @@ def render_appr(models, i, j, daylabel):
     def kmodels(fmt):
         return f' <span class="ap-k">{esc(each(fmt))}</span>'
 
-    # veredicto: el más conservador
-    vm = worst(lambda a: a["verdict"])
-    v, vs = vm["verdict"]
-    if len({a["verdict"][0] for a in models}) == 1:
-        agree = "Los modelos coinciden"
-    else:
-        agree = "Modelos difieren: " + each(lambda a: a["verdict"][0].lower())
+    risks, (v, vs), msg = assess(models)
+    def rtext(key, what, none):
+        """Texto objetivo de un riesgo: nivel, hora de inicio y qué modelo lo ve si no son todos."""
+        lv, hour, who = risks[key]
+        if not lv:
+            return none
+        return (f'{"Probable" if lv == 2 else "Posible"} {what}' + (f' desde las {hour:02d} h' if hour is not None else '')
+                + (f' (lo ve {" y ".join(who)})' if who else '') + '.')
+    rain_chip = (("SIN LLUVIA", "go"), ("POSIBLE", "cau"), ("PROBABLE", "no"))[risks["rain"][0]]
+    storm_chip = (("BAJO", "go"), ("POSIBLE", "cau"), ("PROBABLE", "no"))[risks["storm"][0]]
+    wlv = risks["wind"][0]
+    any_strong = any(a["risk"]["wind"][0] == 2 for a in models)
+    wind_chip = (("SUAVE", "go"), ("POSIBLE FUERTE" if any_strong else "MODERADO", "cau"), ("FUERTE", "no"))[wlv]
+    idx, pcat, pdiff = predictability(models, j)
+    agree = ("Los modelos coinciden en el veredicto" if len({a["verdict"][0] for a in models}) == 1
+             else "Según modelo: " + each(lambda a: a["verdict"][0].lower()))
     # 1 · lluvia
-    rm = worst(lambda a: a["rain"], lambda a: a["rain_prob"] or 0)
     prob = avg("rain_prob")
     mm = avg("rain_day")
     if prob is not None:
@@ -755,29 +873,28 @@ def render_appr(models, i, j, daylabel):
     hrs = round(avg("rain_hrs"))
     if hrs:
         rt += f' · hasta {hrs} h con lluvia en la franja de vuelo'
+    rt = esc(rtext("rain", "lluvia", "Sin lluvia relevante.")) + " " + rt
     rt += kmodels(lambda a: (f'{a["rain_prob"]:.0f}% / ' if a["rain_prob"] is not None else "") + f'{a["rain_day"]:.1f} mm')
     # 2 · tormentas
-    om = worst(lambda a: a["overdev"], lambda a: a["cape_day"])
-    od_w, od_s, od_t = om["overdev"]
     sv = f'{avg("cape_day"):.0f}<span class="u">J/kg</span>'
     li = next((a["li"] for a in models if a["li"] is not None), None)
-    st = esc(od_t) + kmodels(lambda a: f'CAPE {a["cape_day"]:.0f}') + (
+    st = esc(rtext("storm", "sobredesarrollo", "Sin señales de sobredesarrollo.")) + kmodels(lambda a: f'CAPE {a["cape_day"]:.0f}') + (
         "" if li is None else f' <span class="ap-k">LI {li:.1f}</span>')
     # 3 · viento en despegue
     gm = [a for a in models if a["gust_max"] is not None]
-    sm = worst(lambda a: a["surf"], lambda a: a["gust_max"] or 0)
     if gm:
         g = max(gm, key=lambda a: a["w"])
         wv = f'{round(avg("w10_bar"))}<i>/</i>{round(avg("gust_max"))}<span class="u">km/h</span>'
-        wt = f'Media / racha máx ({g["gust_hour"]:02d} h) a 10 m · {esc(sm["surf"][2])}'
+        wt = f'Media / racha máx ({g["gust_hour"]:02d} h) a 10 m'
+        if wlv:
+            wt = esc(rtext("wind", "viento fuerte" if any_strong else "viento moderado", "")) + " " + wt
         wt += kmodels(lambda a: "sin rachas" if a["gust_max"] is None else f'{round(a["w10_bar"])}/{round(a["gust_max"])}')
     else:
-        wv, wt = "n/d", esc(sm["surf"][2])
+        wv, wt = "n/d", "El modelo no entrega rachas"
     # viento en el tope de la térmica
     tm = wpick(models, lambda a: a["wtop_rate"], lambda a: a["wtop"])
     tv = f'{wind_arrow(tm["wtop_dir"])}{round(avg("wtop"))}<span class="u">km/h</span>'
-    tt = (f'Del {deg_to_card(tm["wtop_dir"])} a ~{round(tm["ceiling"], -2):.0f} m (14 h) · '
-          f'penetración {tm["wtop_rate"][0].lower()}')
+    tt = f'Del {deg_to_card(tm["wtop_dir"])} a ~{round(tm["ceiling"], -2):.0f} m (14 h)'
     tt += kmodels(lambda a: f'{round(a["wtop"])} del {deg_to_card(a["wtop_dir"])}')
     # 4 · techo
     ceil, band = avg("ceiling"), avg("band")
@@ -811,13 +928,34 @@ def render_appr(models, i, j, daylabel):
         wnv, wnt, wchip = "—", "Los modelos no coinciden en una franja" + por_modelo, ("DUDOSA", "cau")
     else:
         wnv, wnt, wchip = "—", "Sin ventana térmica", ("SIN VENTANA", "no")
-    rows = "".join([
-        ap_row("rain", "Lluvia", rv, rm["rain"], rt),
-        ap_row("storm", "Tormentas", sv, (od_w, od_s), st),
-        ap_row("wind", "Viento en despegue", wv, (sm["surf"][0], sm["surf"][1] or "cau"), wt),
-        ap_row("wind", "Viento en tope de térmica", tv, tm["wtop_rate"], tt),
+    # cizalla: giro sur → norte si lo ven modelos con al menos la mitad del peso; si no, la capa más marcada
+    rot = [a for a in models if a["shear"]["rot"]]
+    wrot = sum(a["w"] for a in rot)
+    if wrot >= 0.5:
+        z = sum(a["w"] * a["shear"]["rot"]["z"] for a in rot) / wrot
+        delta = sum(a["w"] * a["shear"]["rot"]["delta"] for a in rot) / wrot
+        ref = max(rot, key=lambda a: a["w"])["shear"]["rot"]
+        lead = "Giro de sur a norte"
+    else:
+        ref = max(models, key=lambda a: a["w"])["shear"]["max"]
+        z, delta = ref["z"], ref["delta"]
+        lead = "Sin giro sur → norte; capa con más cambio de viento"
+    hv = f'{round(z, -2):.0f}<span class="u">m</span>'
+    side = lambda x: f'{deg_to_card(x[1])} {round(x[0])} km/h'
+    ht = (f'{lead} (14 h) · abajo {side(ref["below"])}, arriba {side(ref["above"])} · '
+          f'diferencia de {round(delta)} km/h en 600 m')
+    ht += kmodels(lambda a: (f'{round(a["shear"]["rot"]["z"], -2):.0f} m ({round(a["shear"]["rot"]["delta"])} km/h)'
+                             if a["shear"]["rot"] else "sin giro"))
+    first = "".join([
+        ap_row("rain", "Lluvia", rv, rain_chip, rt),
+        ap_row("storm", "Tormentas", sv, storm_chip, st),
+        ap_row("wind", "Viento en despegue", wv, wind_chip, wt),
+    ])
+    second = "".join([
         ap_row("top", "Techo del día", cv, cchip, ct),
         ap_row("therm", "Intensidad de térmicas", iv, therm, it),
+        ap_row("wind", "Viento en tope de térmica", tv, tm["wtop_rate"], tt),
+        ap_row("shear", "Cizalla", hv, shear_cat(delta), ht),
         ap_row("clock", "Ventana de vuelo", wnv, wchip, wnt, bar),
     ])
     syns = {}
@@ -825,15 +963,29 @@ def render_appr(models, i, j, daylabel):
         if a["synop"]:
             syns.setdefault(a["synop"][0], []).append(a["mlabel"])
     syn = " ".join(esc(t) if len(syns) == 1 else f'{esc("/".join(ms))}: {esc(t)}' for t, ms in syns.items())
+    qw, qs = wpick(models, lambda a: a["quality"])["quality"]
+    quality = f'<div class="ap-grid">{second}</div><p class="ap-syn">{syn}</p>'
+    if vs == "no":
+        quality = (f'<details class="ap-more"><summary><span>2 · Calidad del vuelo</span>'
+                   f'<small>oculta: no es recomendable volar</small></summary>{quality}</details>')
+    else:
+        quality = (f'<div class="ap-sec"><h4>2 · Calidad del vuelo</h4>'
+                   f'<span class="ap-chip" data-sev="{qs}">{qw}</span></div>{quality}')
     hidden = "" if (i == DEF and j == 0) else " hidden"
     mlabels = " + ".join(f'{a["mlabel"]} {mpct[a["mlabel"]]} %' for a in models)
+    pnote = f'Mayor diferencia entre modelos: {pdiff}' if pdiff else 'Sin diferencias grandes entre modelos'
     return (f'<section class="ap" id="ap-{i}-{j}"{hidden}>'
             f'<header class="ap-h"><div><div class="ap-eye">Apreciación del día</div>'
             f'<h3>{esc(models[0]["name"])} · {esc(daylabel)} <small>{esc(mlabels)}</small></h3>'
-            f'<div class="ap-agree">{esc(agree)}</div></div>'
-            f'<div class="ap-ver" data-sev="{vs}">{esc(v)}</div></header>'
-            f'<div class="ap-grid">{rows}</div>'
-            f'<p class="ap-syn">{syn}</p></section>')
+            f'<div class="ap-ver" data-sev="{vs}">{esc(v)}</div>'
+            f'<p class="ap-msg">{esc(msg)}</p></div></header>'
+            f'<div class="pred" data-sev="{pcat[1]}"><div class="pred-l">Predictibilidad {ttmark(PRED_HELP)}'
+            f'<span class="ap-chip" data-sev="{pcat[1]}">{pcat[0]}</span></div>'
+            f'<b>{idx}<span>%</span></b><div class="pred-bar"><i style="width:{idx}%"></i></div>'
+            f'<p>{esc(pnote)}. {esc(agree)}.</p></div>'
+            f'<div class="ap-sec"><h4>1 · ¿Es recomendable volar?</h4></div>'
+            f'<div class="ap-grid">{first}</div>'
+            f'{quality}</section>')
 
 
 MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
@@ -899,6 +1051,7 @@ UI_ICONS = {
  "storm": ICONS["storm"],
  "cloudy": '<path d="M7 18a4.5 4.5 0 1 1 .8-8.9A5.5 5.5 0 0 1 18.4 10 4 4 0 0 1 17 18z"/>',
  "clear": '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+ "cal": '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/>',
  "pin": '<path d="M12 21s7-5.8 7-11.5a7 7 0 1 0-14 0C5 15.2 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
  "down": '<path d="M12 5v14M6 13l6 6 6-6"/>',
  "map": '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>',
@@ -913,16 +1066,18 @@ def ui_ico(k):
 
 def sky_key(models):
     """Qué foto y qué ícono representan el día."""
-    if any(a["rain"][0] == "PROBABLE" or a["overdev"][0] == "ALTO" for a in models):
+    rain, storm = risk_of(models, "rain")[0], risk_of(models, "storm")[0]
+    if rain == 2 or storm == 2:
         return "storm"
-    if any(a["rain"][0] == "POSIBLE" or a["cumulus"] for a in models):
+    if rain or storm or any(a["cumulus"] for a in models):
         return "cloudy"
     return "clear"
 
 
 def hero_blocks(models, i, j, date):
     """Titular, lugar y cifras clave de un sitio y día (mismo criterio que la apreciación)."""
-    vm = wpick(models, lambda a: a["verdict"])
+    _, verdict, msg = assess(models)
+    idx, pcat, _ = predictability(models, j)
     when = "Hoy" if j == 0 else WD_LONG[date.weekday()]
     key = f"{i}-{j}"
     hidden = "" if (i == DEF and j == 0) else " hidden"
@@ -932,13 +1087,47 @@ def hero_blocks(models, i, j, date):
     win = f"{h0:02d}–{h1:02d} h" if h1 > h0 else "—"
     gust = f"{round(g_)} km/h" if g_ is not None else "n/d"
     title = (f'<h1 class="hl" data-hero="{key}" data-sky="{sky_key(models)}"{hidden}>'
-             f'<span>{when}</span><span>{esc(vm["verdict"][0].lower())}</span></h1>')
+             f'<span>{when}</span><span>{esc(verdict[0].lower())}</span></h1>')
+    facts = (f'<span>techo <b>{round(ceil, -1):.0f} m</b></span>'
+             f'<span>rachas <b>{gust}</b></span><span>ventana <b>{win}</b></span>')
     info = (f'<div data-hero="{key}"{hidden}><p class="loc">{ui_ico("pin")}'
-            f'<span>{esc(models[0]["name"])} · {models[0]["elev_real"]} m</span>'
-            f'<button type="button" class="mapbtn" data-map="{i}">{ui_ico("map")}Ver mapa</button></p>'
-            f'<p class="facts"><span>techo <b>{round(ceil, -1):.0f} m</b></span>'
-            f'<span>rachas <b>{gust}</b></span><span>ventana <b>{win}</b></span></p></div>')
+            f'<span>{esc(models[0]["name"])} · {models[0]["elev_real"]} m</span></p>'
+            f'<p class="hmsg" data-sev="{verdict[1]}">{esc(msg)}</p>'
+            f'<p class="facts">{facts}<span class="predf" data-sev="{pcat[1]}">predictibilidad <b>{idx} %</b></span></p>'
+            f'<div class="actions"><button type="button" class="mapbtn" data-map="{i}">{ui_ico("map")}Ver mapa</button>'
+            f'<button type="button" class="mapbtn" data-week>{ui_ico("cal")}Próximos 7 días</button></div></div>')
     return title, info
+
+
+def _front(color, shapes):
+    """Símbolo de frente para la leyenda: línea con triángulos (frío) y/o semicírculos (cálido)."""
+    tri = lambda x: f'<path d="M{x-5} 12 L{x} 4 L{x+5} 12 Z"/>'
+    semi = lambda x: f'<path d="M{x-5} 12 A5 5 0 0 1 {x+5} 12 Z"/>'
+    marks = "".join(tri(x) if k == "t" else semi(x) for k, x in zip(shapes, (10, 24, 38)))
+    return (f'<svg viewBox="0 0 48 18" aria-hidden="true" fill="{color}"><path d="M1 12H47" stroke="{color}" '
+            f'stroke-width="2"/>{marks}</svg>')
+
+def _letter(t, color, size=15):
+    return (f'<svg viewBox="0 0 48 18" aria-hidden="true"><text x="24" y="14" text-anchor="middle" fill="{color}" '
+            f'font-family="sans-serif" font-weight="700" font-size="{size}">{t}</text></svg>')
+
+CARTA_KEY_ITEMS = [
+    (_letter("A", "#1a1ae6"), "Alta presión", "aire que desciende: tiempo estable y seco, inversión que limita el techo."),
+    (_letter("B", "#e61a1a"), "Baja presión", "aire que asciende: nubosidad y posible lluvia."),
+    (_letter("b", "#e61a1a", 14), "Baja menor", "depresión débil o local."),
+    ('<svg viewBox="0 0 48 18" aria-hidden="true" fill="none" stroke="#111" stroke-width="1.6">'
+     '<path d="M1 12C12 2 30 18 47 6"/></svg>', "Isobaras",
+     "líneas de igual presión (hPa). Mientras más juntas, más viento."),
+    (_front("#1a1ae6", "ttt"), "Frente frío", "avanza aire frío: nubes de desarrollo, chubascos y cambio brusco del viento."),
+    (_front("#e61a1a", "sss"), "Frente cálido", "avanza aire cálido: nubes en capas y lluvia persistente."),
+    (_front("#99119e", "tst"), "Frente ocluido", "el frente frío alcanzó al cálido: nubosidad y lluvia."),
+]
+CARTA_KEY = ('<ul class="carta-key">'
+             + "".join(f'<li><span class="sym">{sym}</span><span><b>{n}</b>: {t}</span></li>'
+                       for sym, n, t in CARTA_KEY_ITEMS)
+             + '</ul><p class="carta-how">Chile está a la derecha de la carta. Los sistemas avanzan en general de '
+               'izquierda (oeste) a derecha (este): lo que hay sobre el Pacífico frente a la zona central es lo '
+               'que puede llegar.</p>')
 
 
 def map_data():
@@ -1024,12 +1213,14 @@ def main():
                  "el techo y deja térmica azul. Vaguada / baja (B) y sistemas frontales acercándose = "
                  f"gradiente, viento y nubosidad en aumento. Instantánea del {cemit}; la Armada la "
                  "renueva cada ~6 h. Fuente: meteoarmada.directemar.cl.")
-        carta_fig = (f'<figure class="carta-fig">'
-                     f'<figcaption>Carta sinóptica de superficie · Armada de Chile{ttmark(chelp)}</figcaption>'
+        carta_fig = (f'<section class="anchor" id="carta"><h2 class="sec">Carta sinóptica {ttmark(chelp)}</h2>'
+                     f'<figure class="carta-fig">'
+                     f'<figcaption>Superficie · Armada de Chile</figcaption>'
                      f'<div class="cimg" role="img" aria-label="Carta sinóptica de superficie del '
                      f'Servicio Meteorológico de la Armada de Chile, {cemit}"></div>'
+                     f'{CARTA_KEY}'
                      f'<div class="cf-src">{cemit} · <a href="{CARTA_PAGE}">meteoarmada.directemar.cl</a></div>'
-                     f'</figure>')
+                     f'</figure></section>')
 
     wk_help = ("Nubes: cobertura diurna (10–19 h), 10 marcas = 100 %. Lluvia: mm del día, lleno desde 12 mm. "
                "Viento: media 10–19 h, lleno = 40 km/h; la flecha indica hacia dónde sopla. Cifras: máxima / mínima en °C. "
@@ -1039,7 +1230,8 @@ def main():
         wd = week_days(s_[0])
         if wd:
             weeks += (f'<section class="wk" data-site="{i}"{"" if i == DEF else " hidden"}>'
-                      f'<h2 class="sec">Próximos 7 días {ttmark(wk_help)}</h2>'
+                      f'<div class="map-h"><div><b>Próximos 7 días {ttmark(wk_help)}</b><span>{esc(s_[1])}</span></div>'
+                      f'<button type="button" data-close>Cerrar</button></div>'
                       f'<div class="card wk-in">{html_week(wd)}</div></section>')
 
     apprs = ""
@@ -1053,7 +1245,7 @@ def main():
     for i, s in enumerate(SITES):
         for j, day in enumerate(DAYS):
             for n, md in enumerate(MODELS):
-                panels += render_site(data[(s[0], day, md[0])], i, j, n, carta_fig)
+                panels += render_site(data[(s[0], day, md[0])], i, j, n)
 
     upd_btn = '' if WEB else '<button type="button" id="btnUpdate">Actualizar pronóstico</button>'
     upd_dlg = '' if WEB else f'''<dialog id="dlgUpdate" class="upd-dlg">
@@ -1103,7 +1295,7 @@ def main():
     {infos}
     <div class="pick">
       <label><span>Despegue</span><select data-site-pick>{options_full}</select></label>
-      <a class="round" href="#semana" aria-label="Ver el pronóstico">{ui_ico("down")}</a>
+      <a class="round" href="#apreciacion" aria-label="Ver la apreciación del día">{ui_ico("down")}</a>
     </div>
     {chips}
   </div>
@@ -1115,14 +1307,15 @@ def main():
     {chips}
   </nav>
   <div class="narrow">
-    <div id="semana" class="anchor">{weeks}</div>
     <div id="apreciacion" class="anchor">{apprs}</div>
+    <button type="button" class="weekbtn" data-week>{ui_ico("cal")}Próximos 7 días</button>
+    {carta_fig}
   </div>
-  <div id="detalle" class="anchor">
-    <h2 class="sec">Detalle por modelo</h2>
+  <details id="detalle" class="fold anchor">
+    <summary><h2 class="sec">Detalle por modelo</h2></summary>
     {segs}
     {panels}
-  </div>
+  </details>
   <footer>
     <details><summary>Modelos</summary>
     <p><b>GFS</b> (NCEP, ~13 km) trae capa límite convectiva e índice de levantamiento (LI) nativos. <b>ICON</b> (DWD, ~13 km global) no publica esos campos en Open-Meteo: el techo se calcula aquí por el <b>método del índice térmico</b> (adiabática seca desde la superficie hasta cortar el perfil del entorno) y el LI se marca <b>n/d</b> — el riesgo de sobredesarrollo con ICON se evalúa sólo con CAPE y nubosidad media. Muchos pilotos encuentran ICON mejor en la cordillera de Santiago porque resuelve mejor la inversión de subsidencia; conviene contrastar los dos.</p></details>
@@ -1142,11 +1335,17 @@ def main():
   <p class="map-note">El modelo no calcula en el despegue: promedia celdas de ~13 km y el pronóstico sale del <b>centro de la celda</b> más cercana.</p>
   <a id="mapExt" href="#" target="_blank" rel="noopener">Abrir en OpenStreetMap ↗</a>
 </dialog>
+<dialog class="sheetdlg" id="weekDlg" aria-label="Pronóstico de 7 días">{weeks}</dialog>
+<dialog class="sheetdlg" id="popDlg" aria-label="Detalle del modelo">
+  <div class="pop-x"><button type="button" data-close>Cerrar</button></div>
+  <div id="popBody"></div>
+</dialog>
 <dialog class="menu" id="menu">
   <nav>
     <a href="#hero">Inicio</a>
-    <a href="#semana">Próximos 7 días</a>
     <a href="#apreciacion">Apreciación del día</a>
+    <button type="button" data-week>Próximos 7 días</button>
+    <a href="#carta">Carta sinóptica</a>
     <a href="#detalle">Detalle por modelo</a>
     {upd_btn}
     <button type="button" class="close">Cerrar</button>
