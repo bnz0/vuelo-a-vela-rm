@@ -83,7 +83,8 @@ Ajustar a los despegues exactos que uses.
 ## Interfaz
 
 Pensada primero para teléfono. Estilos y comportamiento en `ui/style.css` y `ui/app.js` (se incrustan al generar).
-Las fotos de fondo (`img/`, de Unsplash) cambian según el día: `storm`, `cloudy` o `clear`.
+Las fotos de fondo (`img/`, de Unsplash) cambian según el día: `cb` (hay sobredesarrollo), `storm` (lluvia probable),
+`vuelo` (día recomendable) o `cloudy` (el resto).
 
 La apreciación responde «¿es recomendable volar?»: RECOMENDABLE / CON PRECAUCIÓN / POCO RECOMENDABLE según lluvia,
 sobredesarrollo y viento en despegue (con la hora desde la que aparece cada riesgo). La calidad del vuelo, la cizalla

@@ -983,7 +983,7 @@ def render_appr(models, i, j, daylabel):
             f'<span class="ap-chip" data-sev="{pcat[1]}">{pcat[0]}</span></div>'
             f'<b>{idx}<span>%</span></b><div class="pred-bar"><i style="width:{idx}%"></i></div>'
             f'<p>{esc(pnote)}. {esc(agree)}.</p></div>'
-            f'<div class="ap-sec"><h4>1 · ¿Es recomendable volar?</h4></div>'
+            f'<div class="ap-sec"><h4>1 · Condiciones de Vuelo Básicas</h4></div>'
             f'<div class="ap-grid">{first}</div>'
             f'{quality}</section>')
 
@@ -1057,7 +1057,7 @@ UI_ICONS = {
  "map": '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>',
 }
 WD_LONG = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
-PHOTOS = ["storm", "cloudy", "clear"]   # img/<k>.jpg, fotos de Unsplash
+PHOTOS = ["cb", "storm", "cloudy", "vuelo"]   # img/<k>.jpg, fotos de Unsplash
 
 
 def ui_ico(k):
@@ -1065,13 +1065,24 @@ def ui_ico(k):
 
 
 def sky_key(models):
-    """Qué foto y qué ícono representan el día."""
+    """Qué ícono representa el día."""
     rain, storm = risk_of(models, "rain")[0], risk_of(models, "storm")[0]
     if rain == 2 or storm == 2:
         return "storm"
     if rain or storm or any(a["cumulus"] for a in models):
         return "cloudy"
     return "clear"
+
+
+def photo_key(models):
+    """Foto de portada: cumulonimbus si hay sobredesarrollo, parapente en vuelo si el día es recomendable."""
+    if risk_of(models, "storm")[0]:
+        return "cb"
+    if risk_of(models, "rain")[0] == 2:
+        return "storm"
+    if assess(models)[1] == REC[0]:
+        return "vuelo"
+    return "cloudy"
 
 
 def hero_blocks(models, i, j, date):
@@ -1086,7 +1097,7 @@ def hero_blocks(models, i, j, date):
     h0, h1 = wwin(models)
     win = f"{h0:02d}–{h1:02d} h" if h1 > h0 else "—"
     gust = f"{round(g_)} km/h" if g_ is not None else "n/d"
-    title = (f'<h1 class="hl" data-hero="{key}" data-sky="{sky_key(models)}"{hidden}>'
+    title = (f'<h1 class="hl" data-hero="{key}" data-sky="{photo_key(models)}"{hidden}>'
              f'<span>{when}</span><span>{esc(verdict[0].lower())}</span></h1>')
     facts = (f'<span>techo <b>{round(ceil, -1):.0f} m</b></span>'
              f'<span>rachas <b>{gust}</b></span><span>ventana <b>{win}</b></span>')
@@ -1295,7 +1306,7 @@ def main():
 {css}
 </style>
 
-<header class="hero" id="hero" data-emit="{emitido}" data-def="{DEF}" data-sky="{sky_key(first_models)}">
+<header class="hero" id="hero" data-emit="{emitido}" data-def="{DEF}" data-sky="{photo_key(first_models)}">
   {bgs}
   <div class="top">
     <button type="button" class="burger" id="btnMenu" aria-label="Menú"><i></i><i></i><i></i></button>

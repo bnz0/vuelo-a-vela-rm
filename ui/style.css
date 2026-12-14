@@ -26,7 +26,9 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 /* ---------- portada ---------- */
 .hero{position:relative;min-height:100vh;min-height:min(100svh,900px);display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;isolation:isolate}
 .bg{position:absolute;inset:0;background:#2a3338 center/cover no-repeat;opacity:0;transition:opacity .5s ease;z-index:-2}
-.hero[data-sky="storm"] .bg[data-k="storm"],.hero[data-sky="cloudy"] .bg[data-k="cloudy"],.hero[data-sky="clear"] .bg[data-k="clear"]{opacity:1}
+.hero[data-sky="cb"] .bg[data-k="cb"],.hero[data-sky="storm"] .bg[data-k="storm"],.hero[data-sky="cloudy"] .bg[data-k="cloudy"],.hero[data-sky="vuelo"] .bg[data-k="vuelo"]{opacity:1}
+.bg[data-k="cb"]{filter:brightness(.78)}
+.hero .kicker,.hero .hl,.hero .loc{text-shadow:0 1px 14px #0c100bd9}
 .hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,#0c100b59 0%,#0c100b00 22%,#0c100b40 45%,#10150ecc 72%,var(--bg) 100%)}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top,0px) + 18px) 24px 0;width:100%;max-width:620px;margin:0 auto}
 .burger{width:44px;height:44px;margin-left:-8px;border:0;background:none;display:flex;flex-direction:column;justify-content:center;gap:5px;padding:0 8px;color:#fff}

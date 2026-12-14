@@ -1,7 +1,7 @@
 // Sin conexión: se muestra el último pronóstico que se alcanzó a cargar.
 // La página va primero a la red (para no quedarse con datos viejos); fotos, íconos y fuentes, primero de la caché.
-const CACHE = 'vav-v1';
-const SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'img/storm.jpg', 'img/cloudy.jpg', 'img/clear.jpg'];
+const CACHE = 'vav-v2';
+const SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'img/cb.jpg', 'img/storm.jpg', 'img/cloudy.jpg', 'img/vuelo.jpg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
