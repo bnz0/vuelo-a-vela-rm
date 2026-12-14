@@ -89,7 +89,7 @@ def fetch():
         for skey, name, lat, lon, *_ in SITES:
             q = urllib.parse.urlencode({
                 "latitude": lat, "longitude": lon, "timezone": "America/Santiago",
-                "forecast_days": 3, "models": mid,
+                "forecast_days": 7, "models": mid,
                 "daily": "temperature_2m_max,sunrise,sunset", "hourly": HOURLY})
             url = "https://api.open-meteo.com/v1/forecast?" + q
             try:
@@ -1025,10 +1025,26 @@ def _ticks(frac, n=10, cls=""):
     return f'<span class="tk {cls}">{"".join(out)}</span>'
 
 
-def html_week(days):
+def good_days(site, dates):
+    """Fechas recomendables para volar, con el mismo criterio del veredicto (ambos modelos)."""
+    good = set()
+    for d in dates:
+        try:
+            ms = [analyse(site, d, m) for m in MODELS]
+        except (ValueError, TypeError, KeyError, IndexError):   # el modelo no cubre ese día completo
+            print("  sin análisis para", site[0], d)
+            continue
+        set_weights(ms)
+        if assess(ms)[1] == REC[0]:
+            good.add(d)
+    return good
+
+
+def html_week(days, good=()):
     """Lista vertical (teléfono): por día, máx/mín, cuatro filas de marcas (nubes, lluvia, viento, temp. máx) y viento medio."""
     rows = ['<div class="wk-key"><span><i class="k-cd"></i>nubes</span><span><i class="k-rn"></i>lluvia</span>'
-            '<span><i class="k-wn"></i>viento</span><span><i class="k-tm"></i>temp. máx</span></div>']
+            '<span><i class="k-wn"></i>viento</span><span><i class="k-tm"></i>temp. máx</span>'
+            '<span><span class="star">★</span>recomendable volar</span></div>']
     for i, d in enumerate(days):
         ang = (d["wdir"] + 180) % 360
         arrow = (f'<svg class="wa" viewBox="-6 -6 12 12" style="transform:rotate({ang:.0f}deg)" aria-hidden="true">'
@@ -1036,8 +1052,11 @@ def html_week(days):
                  f'stroke-linecap="round" stroke-linejoin="round"/></svg>')
         dry = "sin nubes" if d["cloud"] < 5 else "sin lluvia"   # nubosidad media 10–19 h
         rain = f'{d["rain"]:.1f} mm' if d["rain"] >= 0.2 else dry
+        ok = d["date"].isoformat() in good
+        star = ' <span class="star" role="img" aria-label="recomendable para volar">★</span>' if ok else ""
         rows.append(
-            f'<div class="wk-r"><div class="wk-d"><small>{"hoy" if i == 0 else WD[d["date"].weekday()]} {d["date"].day:02d}</small>'
+            f'<div class="wk-r{" ok" if ok else ""}"><div class="wk-d">'
+            f'<small>{"hoy" if i == 0 else WD[d["date"].weekday()]} {d["date"].day:02d}{star}</small>'
             f'<b>{d["tmax"]:.0f}°</b><em>{d["tmin"]:.0f}°</em></div>'
             f'<div class="wk-t" role="img" aria-label="nubes {d["cloud"]:.0f} %, lluvia {d["rain"]:.1f} mm, viento {d["wind"]:.0f} km/h, temperatura máxima {d["tmax"]:.0f} °C">'
             f'{_ticks(d["cloud"] / 100, cls="cd")}'
@@ -1236,7 +1255,8 @@ def main():
                      f'</figure></section>')
 
     wk_help = ("Nubes: cobertura diurna (10–19 h), 10 marcas = 100 %. Lluvia: mm del día, lleno desde 12 mm. "
-               "Viento: media 10–19 h, lleno = 40 km/h; la flecha indica hacia dónde sopla. Cifras: máxima / mínima en °C. "
+               "Viento: media 10–19 h, lleno = 40 km/h; la flecha indica hacia dónde sopla. Temperatura: máxima, lleno = 40 °C. "
+               "Cifras: máxima / mínima en °C. ★ = sin riesgo de lluvia, sobredesarrollo ni viento fuerte (GFS + ICON). "
                "Pronóstico GFS en superficie: la confianza baja desde el día 4–5.")
     weeks = ""
     for i, s_ in enumerate(SITES):
@@ -1245,7 +1265,7 @@ def main():
             weeks += (f'<section class="wk" data-site="{i}"{"" if i == DEF else " hidden"}>'
                       f'<div class="map-h"><div><b>Próximos 7 días {ttmark(wk_help)}</b><span>{esc(s_[1])}</span></div>'
                       f'<button type="button" data-close>Cerrar</button></div>'
-                      f'<div class="card wk-in">{html_week(wd)}</div></section>')
+                      f'<div class="card wk-in">{html_week(wd, good_days(s_, [d["date"].isoformat() for d in wd]))}</div></section>')
 
     apprs = ""
     for i, s in enumerate(SITES):
