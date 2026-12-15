@@ -20,7 +20,7 @@ create table public.encuestas (
   id              bigint generated always as identity primary key,
   creado          timestamptz not null default now(),
   envio           uuid not null unique,
-  sitio           text not null check (sitio in ('vizcachas','morro','naranjo','arqueado')),
+  sitio           text not null check (sitio in ('vizcachas','morro','naranjo','piramide','arqueado')),
   fecha           date not null,
   volo            boolean not null,
   nota            smallint not null check (nota between 1 and 5),
