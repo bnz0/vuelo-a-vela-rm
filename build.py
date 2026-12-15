@@ -39,12 +39,14 @@ SITES = [
     ("vizcachas", "Vizcachas",        -33.594000, -70.505000,  980, "Ladera W · Puente Alto / Camino al Volcán"),
     ("morro",     "Morro La Reina",   -33.465340, -70.482246, 2200, "Precordillera de La Reina · sobre Santiago oriente"),
     ("naranjo",   "Alto del Naranjo", -33.399433, -70.453362, 1890, "Ruta a Cerro Provincia · sube-y-baja largo, sin retirada fácil"),
-    ("piramide",  "Pirámide",         -33.3813645, -70.6079658, 715, "Sector La Pirámide · extremo norte del cerro San Cristóbal"),
+    ("piramide",  "Pirámide",         -33.3813645, -70.6079658, 730, "Sector La Pirámide · extremo norte del cerro San Cristóbal"),
     ("arqueado",  "Cerro Arqueado",   -33.300809, -70.513277, 1490, "Club de Vuelo Cerro Arqueado · cordón norte de la RM, sobre Chicureo"),
+    ("olmue",     "Olmué",            -33.0022203, -71.1545331,  522, "Cordillera de la Costa · valle de Olmué, Región de Valparaíso"),
+    ("pataguas",  "Las Pataguas",     -32.9015953, -71.1877835,  396, "Cordillera de la Costa · sector Las Pataguas, Región de Valparaíso"),
 ]
 
 # siglas para los selectores (los títulos conservan el nombre completo)
-CODES = {"vizcachas": "VIZ", "morro": "MRN", "naranjo": "NJO", "piramide": "PIR", "arqueado": "ARQ"}
+CODES = {"vizcachas": "VIZ", "morro": "MRN", "naranjo": "NJO", "piramide": "PIR", "arqueado": "ARQ", "olmue": "OLM", "pataguas": "PAT"}
 DEF = [s[0] for s in SITES].index("arqueado")   # despegue que se muestra al abrir la página
 
 # clave, id Open-Meteo, etiqueta, nota corta
