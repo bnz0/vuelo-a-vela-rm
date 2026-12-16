@@ -1093,6 +1093,9 @@ def survey_html():
             + q("Térmicas", opts("termicas", [("menor", "Más débiles"), ("igual", "Acertó"), ("mayor", "Más fuertes")]), " data-volo")
             + q("Viento", opts("viento", [("menor", "Menos"), ("igual", "Acertó"), ("mayor", "Más")]))
             + q("¿Hubo sobredesarrollo?", opts("sobredesarrollo", [("si", "Sí"), ("no", "No")]))
+            + q("¿Algo que quieras contarnos? <i>(opcional)</i>",
+                '<textarea name="comentario" rows="3" maxlength="500" aria-label="Comentario opcional" '
+                'placeholder="Por ejemplo: el viento entró a las 15:00, o falta un despegue"></textarea>')
             + '<p class="enc-msg" role="status"></p><button type="submit" class="enc-send">Enviar</button></form></dialog>')
 
 

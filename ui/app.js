@@ -169,7 +169,8 @@
       var flewIt=volo==='si';
       var row={envio:uuid(),sitio:f.sitio.value,fecha:f.fecha.value,volo:flewIt,nota:+nota,
         techo:(flewIt&&f.techo.value)||null, termicas:(flewIt&&f.termicas.value)||null, viento:f.viento.value||null,
-        sobredesarrollo:f.sobredesarrollo.value?f.sobredesarrollo.value==='si':null};
+        sobredesarrollo:f.sobredesarrollo.value?f.sobredesarrollo.value==='si':null,
+        comentario:f.comentario.value.trim()||null};
       send.disabled=true; msgEl.textContent='Enviando…';
       post(row).then(function(res){
         if(res==='ok'){ msgEl.textContent='¡Gracias! Quedó registrado.'; return; }

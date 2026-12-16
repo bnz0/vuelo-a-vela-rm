@@ -27,11 +27,12 @@ create table public.encuestas (
   techo           text check (techo in ('menor','igual','mayor')),
   termicas        text check (termicas in ('menor','igual','mayor')),
   viento          text check (viento in ('menor','igual','mayor')),
-  sobredesarrollo boolean
+  sobredesarrollo boolean,
+  comentario      text check (char_length(comentario) <= 500)
 );
 alter table public.encuestas enable row level security;
 revoke all on public.encuestas from anon, authenticated;
-grant insert (envio, sitio, fecha, volo, nota, techo, termicas, viento, sobredesarrollo) on public.encuestas to anon;
+grant insert (envio, sitio, fecha, volo, nota, techo, termicas, viento, sobredesarrollo, comentario) on public.encuestas to anon;
 create policy "cualquiera puede enviar una encuesta reciente" on public.encuestas
   for insert to anon
   with check (fecha between (now() at time zone 'America/Santiago')::date - 14
