@@ -275,6 +275,10 @@ def analyse(site, day, model):
     tmax = max(h["temperature_2m"][k] for k in di)
     tmin = min(h["temperature_2m"][k] for k in di)
     hour_tmax = int(t[max(di, key=lambda k: h["temperature_2m"][k])][11:13])
+    dall = [k for k, ts in enumerate(t) if ts.startswith(day)]          # día completo: la mínima es la de la madrugada
+    k_hi = max(dall, key=lambda k: h["temperature_2m"][k]); k_lo = min(dall, key=lambda k: h["temperature_2m"][k])
+    tmax_d, tmin_d = h["temperature_2m"][k_hi], h["temperature_2m"][k_lo]
+    hour_hi, hour_lo = int(t[k_hi][11:13]), int(t[k_lo][11:13])
     rh_day = [h["relative_humidity_2m"][k] for k in di if h["relative_humidity_2m"][k] is not None]
     rh_lo, rh_hi = (min(rh_day), max(rh_day)) if rh_day else (0, 0)
     rh_mid = h["relative_humidity_2m"][i18]
@@ -483,7 +487,7 @@ def analyse(site, day, model):
 
     return dict(skey=skey, name=name, note=note, elev_real=elev_real, elev_model=elev,
                mlabel=mlabel, top_src=top_src, cell_km=_km(lat, lon, d["latitude"], d["longitude"]), w=1.0,
-               tmax=tmax, tmin=tmin, hour_tmax=hour_tmax, rh_lo=rh_lo, rh_hi=rh_hi,
+               tmax=tmax, tmin=tmin, hour_tmax=hour_tmax, tmax_d=tmax_d, tmin_d=tmin_d, hour_hi=hour_hi, hour_lo=hour_lo, rh_lo=rh_lo, rh_hi=rh_hi,
                rh_mid=rh_mid, td_mid=td_mid, qnh=qnh, rows=rows, prof=prof,
                top_max=top_max, lcl_min=lcl_min, cumulus=cumulus, ceiling=ceiling, band=band,
                sunrise=sunrise, sunset=sunset,
@@ -740,6 +744,7 @@ ICONS = {
  "top":   '<path d="M4 4h16"/><path d="M12 20V8"/><path d="M7.5 12.5 12 8l4.5 4.5"/>',
  "therm": '<path d="M12 21c-4-3-4-6 0-9s4-6 0-9"/><path d="M7 19c-2.5-2-2.5-4 0-6"/><path d="M17 19c2.5-2 2.5-4 0-6"/>',
  "shear": '<path d="M4 7h13l-3-3M17 7l-3 3"/><path d="M20 17H7l3-3M7 17l3 3"/>',
+ "temp":  '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/><path d="M12 9v8"/>',
  "clock": '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
 }
 
@@ -954,10 +959,19 @@ def render_appr(models, i, j, daylabel):
           f'diferencia de {round(delta)} km/h en 600 m')
     ht += kmodels(lambda a: (f'{round(a["shear"]["rot"]["z"], -2):.0f} m ({round(a["shear"]["rot"]["delta"])} km/h)'
                              if a["shear"]["rot"] else "sin giro"))
+    # 4 · temperatura del día (máxima / mínima, 24 h)
+    tx, tn = avg("tmax_d"), avg("tmin_d")
+    tg = max(models, key=lambda a: a["w"])
+    temp_chip = (("FRÍO", "cau") if tx < 10 else ("FRESCO", "go") if tx < 18 else ("TEMPLADO", "go") if tx < 28
+                 else ("CÁLIDO", "go") if tx < 33 else ("CALUROSO", "cau"))
+    tv_ = f'{tx:.0f}<i>/</i>{tn:.0f}<span class="u">°C</span>'
+    tt_ = f'Máxima a las {tg["hour_hi"]:02d} h · mínima a las {tg["hour_lo"]:02d} h (ponderado)'
+    tt_ += kmodels(lambda a: f'{a["tmax_d"]:.0f}/{a["tmin_d"]:.0f} °C')
     first = "".join([
         ap_row("rain", "Lluvia", rv, rain_chip, rt),
         ap_row("storm", "Tormentas", sv, storm_chip, st),
         ap_row("wind", "Viento en despegue", wv, wind_chip, wt),
+        ap_row("temp", "Temperatura máx / mín", tv_, temp_chip, tt_),
     ])
     second = "".join([
         ap_row("top", "Techo del día", cv, cchip, ct),
@@ -1064,6 +1078,7 @@ def forecast_record(skey, date, j, ms):
     return {"sitio": skey, "fecha": date, "veredicto": verdict[0], "mensaje": msg,
             "riesgo": {"lluvia": risks["rain"][0], "sobredesarrollo": risks["storm"][0], "viento": risks["wind"][0]},
             "techo_m": r(wavg(ms, "ceiling")), "termicas_ms": r(wavg(ms, "wbar")),
+            "temp_max_c": r(wavg(ms, "tmax_d")), "temp_min_c": r(wavg(ms, "tmin_d")),
             "rachas_kmh": r(wavg(ms, "gust_max")), "viento_banda_kmh": r(wavg(ms, "wmean")),
             "predictibilidad": predictability(ms, j)[0], "modelos": mods}
 

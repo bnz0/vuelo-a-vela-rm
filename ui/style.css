@@ -116,7 +116,7 @@ h2.sec{font-family:var(--disp);font-weight:700;font-size:1.55rem;color:var(--lim
 .ap-win span{position:absolute;top:0;height:8px;border-radius:4px;background:var(--lime)}
 .ap-win b{position:absolute;top:13px;transform:translateX(-50%);font-family:var(--mono);font-size:10px;font-weight:400;color:var(--ink-dim)}
 .ap-syn{margin:12px 4px 0;font-size:13px;color:var(--ink-dim)}
-@media(min-width:700px){.ap-grid{grid-template-columns:1fr 1fr}.ap-row:last-child{grid-column:1/-1}}
+@media(min-width:700px){.ap-grid{grid-template-columns:1fr 1fr}.ap-row:last-child:nth-child(odd){grid-column:1/-1}}
 
 /* detalle por modelo */
 .seg{display:flex;gap:4px;padding:4px;margin:0 0 12px;border-radius:999px;background:var(--card)}
