@@ -92,7 +92,9 @@ h2.sec{font-family:var(--disp);font-weight:700;font-size:1.55rem;color:var(--lim
 /* apreciación del día: un solo panel por sección, filas separadas por líneas finas, mucho aire,
    cifras grandes y livianas, íconos de trazo fino y avisos en tono suave */
 .ap{margin-top:32px}
-.ap-h{padding:0 6px 28px}
+/* apreciación (70 %) y predictibilidad como dato secundario (30 %) */
+.ap-top{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,3fr);gap:0 20px;align-items:start;padding:0 6px}
+.ap-h{min-width:0}
 .ap-eye{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--sky)}
 .ap-h h3{margin:10px 0 0;font-family:var(--disp);font-weight:600;font-size:1.45rem;color:var(--lime);line-height:1.25}
 .ap-h h3 small{display:block;margin:8px 0 0;font-family:var(--mono);font-size:.7rem;font-weight:400;color:var(--ink-dim);white-space:normal}
@@ -106,7 +108,7 @@ h2.sec{font-family:var(--disp);font-weight:700;font-size:1.55rem;color:var(--lim
 .ap-row:first-child{border-top:0}
 .ap-ic{grid-area:ic;width:28px;height:28px;padding:0;border-radius:0;background:none;color:var(--lime);align-self:start;margin-top:1px}
 .ap-l{grid-area:l;font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-dim)}
-.ap-v{grid-area:v;display:flex;align-items:baseline;gap:2px;margin-top:8px;font-family:var(--disp);font-weight:300;font-size:2.8rem;line-height:1.05;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.ap-v{grid-area:v;display:flex;flex-wrap:wrap;min-width:0;align-items:baseline;gap:2px;margin-top:8px;font-family:var(--disp);font-weight:300;font-size:2.8rem;line-height:1.05;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
 .ap-v .u{font-size:1rem;font-weight:500;color:var(--ink-dim);margin-left:7px;letter-spacing:0}
 .ap-v i{font-style:normal;color:var(--ink-dim);margin:0 5px;font-weight:300}
 .ap-v .warr{width:26px;height:26px;align-self:center;margin-right:10px;stroke:var(--ink);stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
@@ -126,6 +128,7 @@ h2.sec{font-family:var(--disp);font-weight:700;font-size:1.55rem;color:var(--lim
   .ap-row:nth-child(even){border-left:1px solid var(--line-soft)}
   .ap-row:last-child:nth-child(odd){grid-column:1/-1}
 }
+@media(min-width:700px) and (max-width:960px){.ap-v{font-size:2.3rem}.ap-row{padding:28px 20px;column-gap:16px}}
 
 /* detalle por modelo */
 .seg{display:flex;gap:4px;padding:4px;margin:0 0 12px;border-radius:999px;background:var(--card)}
@@ -261,16 +264,17 @@ dialog.mapdlg{margin:auto auto calc(env(safe-area-inset-bottom,0px) + 8px);width
 .fold>summary h2.sec{margin:12px 4px;font-size:1.3rem}
 .fold[open]>summary{margin-bottom:12px}
 
-/* predictibilidad */
-.pred{display:grid;grid-template-columns:1fr auto;align-items:center;gap:14px 16px;padding:28px 24px;border-radius:28px;background:var(--card);--p:var(--go)}
+/* predictibilidad: dato secundario, sin tarjeta */
+.pred{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0;padding:2px 0 2px 16px;border-left:1px solid var(--line-soft);--p:var(--go)}
 .pred[data-sev="cau"]{--p:var(--cau)}.pred[data-sev="no"]{--p:var(--no)}
-.pred-l{display:flex;align-items:center;gap:10px;font-size:11.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim)}
-.pred-l .ap-chip{align-self:center}
-.pred b{font-family:var(--disp);font-weight:300;font-size:2.8rem;line-height:1;color:var(--p)}
-.pred b span{font-size:1rem;font-weight:500;margin-left:4px}
-.pred-bar{grid-column:1/-1;height:4px;border-radius:2px;background:#ffffff14;overflow:hidden}
+.pred-l{display:flex;flex-direction:column;align-items:flex-start;gap:8px;font-size:11px;font-weight:600;color:var(--ink-dim);line-height:1.2}
+.pred-l .tt{margin-left:5px;vertical-align:middle}
+.pred-l .ap-chip{align-self:flex-start;padding:3px 9px;font-size:9px}
+.pred b{font-family:var(--disp);font-weight:300;font-size:2.1rem;line-height:1;color:var(--p)}
+.pred b span{font-size:.85rem;font-weight:500;margin-left:2px}
+.pred-bar{align-self:stretch;height:3px;border-radius:2px;background:#ffffff14;overflow:hidden}
 .pred-bar i{display:block;height:100%;border-radius:2px;background:var(--p)}
-.pred p{grid-column:1/-1;margin:6px 0 0;font-size:13.5px;line-height:1.6;color:var(--ink-dim)}
+.pred-note{grid-column:1/-1;margin:22px 0 0;font-size:12.5px;line-height:1.6;color:var(--ink-dim)}
 .predf b{color:var(--go)!important}.predf[data-sev="cau"] b{color:var(--cau)!important}.predf[data-sev="no"] b{color:var(--no)!important}
 
 /* botones de la portada y ventanas */

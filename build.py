@@ -997,14 +997,14 @@ def render_appr(models, i, j, daylabel):
     mlabels = " + ".join(f'{a["mlabel"]} {mpct[a["mlabel"]]} %' for a in models)
     pnote = f'Mayor diferencia entre modelos: {pdiff}' if pdiff else 'Sin diferencias grandes entre modelos'
     return (f'<section class="ap" id="ap-{i}-{j}"{hidden}>'
-            f'<header class="ap-h"><div><div class="ap-eye">Apreciación del día</div>'
+            f'<div class="ap-top"><header class="ap-h"><div><div class="ap-eye">Apreciación del día</div>'
             f'<h3>{esc(models[0]["name"])} · {esc(daylabel)} <small>{esc(mlabels)}</small></h3>'
             f'<div class="ap-ver" data-sev="{vs}">{esc(v)}</div>'
             f'<p class="ap-msg">{esc(msg)}</p></div></header>'
             f'<div class="pred" data-sev="{pcat[1]}"><div class="pred-l">Predictibilidad {ttmark(PRED_HELP)}'
             f'<span class="ap-chip" data-sev="{pcat[1]}">{pcat[0]}</span></div>'
             f'<b>{idx}<span>%</span></b><div class="pred-bar"><i style="width:{idx}%"></i></div>'
-            f'<p>{esc(pnote)}. {esc(agree)}.</p></div>'
+            f'</div><p class="pred-note">{esc(pnote)}. {esc(agree)}.</p></div>'
             f'<div class="ap-sec"><h4>1 · Condiciones de Vuelo Básicas</h4></div>'
             f'<div class="ap-grid">{first}</div>'
             f'{quality}</section>')
