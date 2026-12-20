@@ -102,7 +102,7 @@ h2.sec{font-family:var(--disp);font-weight:700;font-size:1.55rem;color:var(--lim
 .ap-ver,.ap-chip{color:var(--go);background:var(--go-t)}
 .ap-ver[data-sev="cau"],.ap-chip[data-sev="cau"]{color:var(--cau);background:var(--cau-t)}
 .ap-ver[data-sev="no"],.ap-chip[data-sev="no"]{color:var(--no);background:var(--no-t)}
-.ap-ver{display:inline-block;margin-top:22px;padding:8px 18px;border-radius:999px;font-weight:700;font-size:12.5px;letter-spacing:.1em}
+.ap-ver{display:inline-block;margin-top:18px;padding:8px 18px;border-radius:999px;font-weight:700;font-size:12.5px;letter-spacing:.1em}
 .ap-grid{display:grid;background:var(--card);border-radius:28px;overflow:hidden}
 .ap-row{display:grid;grid-template-columns:28px minmax(0,1fr) auto;grid-template-areas:"ic l l" "ic v chip" ". t t";column-gap:20px;align-items:center;padding:30px 24px;border-top:1px solid var(--line-soft)}
 .ap-row:first-child{border-top:0}
@@ -274,7 +274,13 @@ dialog.mapdlg{margin:auto auto calc(env(safe-area-inset-bottom,0px) + 8px);width
 .pred b span{font-size:.85rem;font-weight:500;margin-left:2px}
 .pred-bar{align-self:stretch;height:3px;border-radius:2px;background:#ffffff14;overflow:hidden}
 .pred-bar i{display:block;height:100%;border-radius:2px;background:var(--p)}
+.ap-side{display:contents}
 .pred-note{grid-column:1/-1;margin:22px 0 0;font-size:12.5px;line-height:1.6;color:var(--ink-dim)}
+@media(min-width:560px){
+  .ap-side{display:block;min-width:0;padding:2px 0 2px 16px;border-left:1px solid var(--line-soft)}
+  .ap-side .pred{padding:0;border:0}
+  .pred-note{margin:18px 0 0;font-size:12px;line-height:1.55}
+}
 .predf b{color:var(--go)!important}.predf[data-sev="cau"] b{color:var(--cau)!important}.predf[data-sev="no"] b{color:var(--no)!important}
 
 /* botones de la portada y ventanas */
@@ -305,7 +311,8 @@ dialog.sheetdlg{margin:auto auto calc(env(safe-area-inset-bottom,0px) + 8px);wid
 @media(min-width:700px){.carta-key{grid-template-columns:1fr 1fr}}
 
 /* mensaje de la recomendación */
-.ap-msg{margin:16px 0 0;font-size:15px;font-weight:500;color:var(--ink);line-height:1.6}
+.ap-msg{margin:10px 0 0 4px;font-size:15px;font-weight:500;color:var(--go);line-height:1.5}
+.ap-msg[data-sev="cau"]{color:var(--cau)}.ap-msg[data-sev="no"]{color:var(--no)}
 .hmsg{margin:10px 0 0;font-size:15px;font-weight:600;line-height:1.4;color:var(--go)}
 .hmsg[data-sev="cau"]{color:var(--cau)}.hmsg[data-sev="no"]{color:var(--no)}
 .tile-v .rec{display:block;font-size:.82em;line-height:1.2;overflow-wrap:normal}

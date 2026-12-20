@@ -43,10 +43,11 @@ SITES = [
     ("arqueado",  "Cerro Arqueado",   -33.300809, -70.513277, 1490, "Club de Vuelo Cerro Arqueado · cordón norte de la RM, sobre Chicureo"),
     ("olmue",     "Olmué",            -33.0022203, -71.1545331,  522, "Cordillera de la Costa · valle de Olmué, Región de Valparaíso"),
     ("pataguas",  "Las Pataguas",     -32.9015953, -71.1877835,  396, "Cordillera de la Costa · sector Las Pataguas, Región de Valparaíso"),
+    ("maitencillo", "Maitencillo",   -32.6781747, -71.4420759,   56, "Costa · Maitencillo, Región de Valparaíso"),
 ]
 
 # siglas para los selectores (los títulos conservan el nombre completo)
-CODES = {"vizcachas": "VIZ", "morro": "MRN", "naranjo": "NJO", "piramide": "PIR", "arqueado": "ARQ", "olmue": "OLM", "pataguas": "PAT"}
+CODES = {"vizcachas": "VIZ", "morro": "MRN", "naranjo": "NJO", "piramide": "PIR", "arqueado": "ARQ", "olmue": "OLM", "pataguas": "PAT", "maitencillo": "MAI"}
 DEF = [s[0] for s in SITES].index("arqueado")   # despegue que se muestra al abrir la página
 
 # clave, id Open-Meteo, etiqueta, nota corta
@@ -872,8 +873,8 @@ def render_appr(models, i, j, daylabel):
     any_strong = any(a["risk"]["wind"][0] == 2 for a in models)
     wind_chip = (("SUAVE", "go"), ("POSIBLE FUERTE" if any_strong else "MODERADO", "cau"), ("FUERTE", "no"))[wlv]
     idx, pcat, pdiff = predictability(models, j)
-    agree = ("Los modelos coinciden en el veredicto" if len({a["verdict"][0] for a in models}) == 1
-             else "Según modelo: " + each(lambda a: a["verdict"][0].lower()))
+    agree = ("Coinciden en el veredicto" if len({a["verdict"][0] for a in models}) == 1
+             else each(lambda a: a["verdict"][0].lower()))
     # 1 · lluvia
     prob = avg("rain_prob")
     mm = avg("rain_day")
@@ -995,16 +996,16 @@ def render_appr(models, i, j, daylabel):
                    f'<span class="ap-chip" data-sev="{qs}">{qw}</span></div>{quality}')
     hidden = "" if (i == DEF and j == 0) else " hidden"
     mlabels = " + ".join(f'{a["mlabel"]} {mpct[a["mlabel"]]} %' for a in models)
-    pnote = f'Mayor diferencia entre modelos: {pdiff}' if pdiff else 'Sin diferencias grandes entre modelos'
+    pnote = f'Difieren en {pdiff}' if pdiff else 'Sin diferencias grandes'
     return (f'<section class="ap" id="ap-{i}-{j}"{hidden}>'
             f'<div class="ap-top"><header class="ap-h"><div><div class="ap-eye">Apreciación del día</div>'
             f'<h3>{esc(models[0]["name"])} · {esc(daylabel)} <small>{esc(mlabels)}</small></h3>'
             f'<div class="ap-ver" data-sev="{vs}">{esc(v)}</div>'
-            f'<p class="ap-msg">{esc(msg)}</p></div></header>'
+            f'<p class="ap-msg" data-sev="{vs}">{esc(msg)}</p></div></header><div class="ap-side">'
             f'<div class="pred" data-sev="{pcat[1]}"><div class="pred-l">Predictibilidad {ttmark(PRED_HELP)}'
             f'<span class="ap-chip" data-sev="{pcat[1]}">{pcat[0]}</span></div>'
             f'<b>{idx}<span>%</span></b><div class="pred-bar"><i style="width:{idx}%"></i></div>'
-            f'</div><p class="pred-note">{esc(pnote)}. {esc(agree)}.</p></div>'
+            f'</div><p class="pred-note">{esc(pnote)}.<br>{esc(agree)}.</p></div></div>'
             f'<div class="ap-sec"><h4>1 · Condiciones de Vuelo Básicas</h4></div>'
             f'<div class="ap-grid">{first}</div>'
             f'{quality}</section>')
