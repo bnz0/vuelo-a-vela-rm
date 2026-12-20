@@ -750,7 +750,7 @@ ICONS = {
 
 def ico(k):
     return (f'<svg class="ap-ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" '
-            f'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{ICONS[k]}</svg>')
+            f'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{ICONS[k]}</svg>')
 
 def ap_row(icon, label, value, chip, text, extra=""):
     w, sev = chip
@@ -1409,7 +1409,7 @@ def main():
     tpl = f'''{web_head}<title>Pronóstico para Vuelo a Vela RM</title>
 <meta name="description" content="Sondeo de modelo (GFS / ICON) para sitios de parapente de la Región Metropolitana, en reemplazo del boletín DMC sin radiosonda.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&family=Figtree:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@300;400;500;600;700&family=Figtree:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap">
 <style>
 {css}
 </style>
