@@ -155,11 +155,43 @@
       var no=form.elements.volo.value==='no';
       Array.prototype.forEach.call(form.querySelectorAll('[data-volo]'),function(f){ f.hidden=no; f.disabled=no; });
     };
-    form.addEventListener('change',function(e){ if(e.target.name==='volo') flew(); msgEl.textContent=''; });
+    // pronóstico de ese día junto a cada pregunta: el guardado en la base (el del mismo día) y, si no hay, el de esta página
+    var fcData={}; try{ fcData=JSON.parse(document.getElementById('fcData').textContent)||{}; }catch(e){}
+    var fcCache={}, fcSeq=0;
+    var setFc=function(k,t){ var el=form.querySelector('[data-fc="'+k+'"]'); if(el){ el.hidden=!t; el.textContent=t||''; } };
+    var showFc=function(f){
+      var n=function(x){ return x!=null && isFinite(x); };
+      var termicas=function(w){ return w>=2.2?'fuerte':w>=1.4?'moderada':w>=0.8?'débil':'muy débil'; };
+      setFc('nota', f&&f.veredicto ? 'La app decía: '+f.veredicto.toLowerCase() : '');
+      setFc('techo', f&&n(f.techo_m) ? 'Pronosticado: '+(Math.round(f.techo_m/10)*10)+' m' : '');
+      setFc('termicas', f&&n(f.termicas_ms) ? 'Pronosticado: '+(+f.termicas_ms).toFixed(1)+' m/s · '+termicas(f.termicas_ms) : '');
+      setFc('viento', f&&n(f.viento_kmh) ? 'Pronosticado en superficie: '+Math.round(f.viento_kmh)+' km/h'+(n(f.rachas_kmh)?', rachas de '+Math.round(f.rachas_kmh):'') : '');
+      setFc('sobredesarrollo', f&&n(f.sobredesarrollo) ? 'Pronosticado: '+['riesgo bajo','posible','probable'][f.sobredesarrollo] : '');
+    };
+    var loadFc=function(){
+      var site=form.elements.sitio.value, day=form.elements.fecha.value, key=day+'|'+site, mine=++fcSeq;
+      if(key in fcCache){ showFc(fcCache[key]); return; }
+      showFc(null);
+      fetch(enc.dataset.url+'/rest/v1/rpc/pronostico_dia',{method:'POST',body:JSON.stringify({p_fecha:day,p_sitio:site}),
+        headers:{apikey:enc.dataset.key,'Content-Type':'application/json'}})
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .catch(function(){ return null; })
+        .then(function(j){
+          var f=j||fcData[key]||null;
+          if(j) fcCache[key]=f;
+          if(mine===fcSeq) showFc(f);
+        });
+    };
+    form.addEventListener('change',function(e){
+      if(e.target.name==='volo') flew();
+      if(e.target.name==='sitio' || e.target.name==='fecha') loadFc();
+      msgEl.textContent='';
+    });
     document.addEventListener('click',function(e){
       if(!e.target.closest('[data-rate]')) return;
       form.reset(); dayOptions(); flew(); msgEl.textContent=''; send.disabled=false;
       form.elements.sitio.selectedIndex=+sel.site;
+      loadFc();
       enc.showModal(); enc.scrollTop=0;
     });
     form.addEventListener('submit',function(e){

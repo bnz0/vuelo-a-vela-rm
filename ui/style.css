@@ -48,7 +48,8 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .pick label{flex:1;min-width:0;border-bottom:1.5px solid #10150e;display:flex;align-items:baseline;gap:8px}
 .pick label span{font-size:12px;color:#e5e9da;flex:none}
 .pick select{flex:1;min-width:0;appearance:none;-webkit-appearance:none;border:0;background:transparent;padding:6px 0;font-size:17px;font-weight:600;color:#fff;border-radius:0}
-select option{background:var(--pill);color:var(--ink)}
+select option,select optgroup{background:var(--pill);color:var(--ink)}
+select optgroup{font-weight:700;font-style:normal;color:var(--ink-dim)}
 .round{width:42px;height:42px;flex:none;border-radius:50%;background:var(--pill);color:var(--lime);display:flex;align-items:center;justify-content:center}
 .chips{display:flex;gap:8px;margin-top:22px}
 .chip{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 10px;border:0;border-radius:999px;background:var(--pill);color:var(--ink);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
@@ -341,6 +342,7 @@ dialog.sheetdlg{margin:auto auto calc(env(safe-area-inset-bottom,0px) + 8px);wid
 .enc legend i{font-style:normal;font-weight:400}
 .enc textarea{display:block;width:100%;box-sizing:border-box;resize:vertical;min-height:84px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);padding:10px 12px;font:inherit;font-size:16px;line-height:1.35}
 .enc textarea:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.enc .fc{margin:-2px 0 10px;font-family:var(--mono);font-size:12px;line-height:1.4;color:var(--sky)}
 .enc-hint{margin:18px 0 -6px;font-size:12px;color:var(--ink-dim)}
 .enc-msg{margin:14px 0 8px;min-height:20px;text-align:center;font-weight:600;font-size:13px;color:var(--sky)}
 .enc-send{width:100%;min-height:46px;border:0;border-radius:999px;background:var(--lime);color:#141a0d;font-weight:700;font-size:15px}

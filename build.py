@@ -48,6 +48,7 @@ SITES = [
 
 # siglas para los selectores (los títulos conservan el nombre completo)
 CODES = {"vizcachas": "VIZ", "morro": "MRN", "naranjo": "NJO", "piramide": "PIR", "arqueado": "ARQ", "olmue": "OLM", "pataguas": "PAT", "maitencillo": "MAI"}
+REGION = {"olmue": "Región de Valparaíso", "pataguas": "Región de Valparaíso", "maitencillo": "Región de Valparaíso"}
 DEF = [s[0] for s in SITES].index("arqueado")   # despegue que se muestra al abrir la página
 
 # clave, id Open-Meteo, etiqueta, nota corta
@@ -1080,22 +1081,43 @@ def forecast_record(skey, date, j, ms):
             "riesgo": {"lluvia": risks["rain"][0], "sobredesarrollo": risks["storm"][0], "viento": risks["wind"][0]},
             "techo_m": r(wavg(ms, "ceiling")), "termicas_ms": r(wavg(ms, "wbar")),
             "temp_max_c": r(wavg(ms, "tmax_d")), "temp_min_c": r(wavg(ms, "tmin_d")),
-            "rachas_kmh": r(wavg(ms, "gust_max")), "viento_banda_kmh": r(wavg(ms, "wmean")),
+            "viento_kmh": r(wavg(ms, "w10_bar")), "rachas_kmh": r(wavg(ms, "gust_max")), "viento_banda_kmh": r(wavg(ms, "wmean")),
             "predictibilidad": predictability(ms, j)[0], "modelos": mods}
 
 
-def survey_html():
+def site_options(fmt):
+    """<option> de los despegues agrupados por región (<optgroup>); fmt(i, sitio) arma cada opción."""
+    out, last = [], None
+    for i, s in enumerate(SITES):
+        reg = REGION.get(s[0], "Región Metropolitana")
+        if reg != last:
+            out.append(("</optgroup>" if last else "") + f'<optgroup label="{reg}">')
+            last = reg
+        out.append(fmt(i, s))
+    return "".join(out) + "</optgroup>"
+
+
+def survey_html(record=()):
     """Encuesta sobre el pronóstico. Sólo en la web publicada (el Artifact no puede hacer envíos)."""
     def opts(name, pairs):
         return '<div class="opts">' + "".join(
             f'<label><input type="radio" name="{name}" value="{v}"><span>{t}</span></label>' for v, t in pairs) + '</div>'
 
-    def q(title, body, extra=""):
-        return f'<fieldset{extra}><legend>{title}</legend>{body}</fieldset>'
-    sites = "".join(f'<option value="{s[0]}">{esc(s[1])} ({CODES[s[0]]})</option>' for s in SITES)
+    def q(title, body, extra="", fc=""):
+        # fc: cifra del pronóstico de ese día (la completa app.js al elegir despegue y día)
+        note = f'<p class="fc" data-fc="{fc}" hidden></p>' if fc else ""
+        return f'<fieldset{extra}><legend>{title}</legend>{note}{body}</fieldset>'
+    sites = site_options(lambda i, s: f'<option value="{s[0]}">{esc(s[1])} ({CODES[s[0]]})</option>')
     stars = "".join(f'<input type="radio" name="nota" value="{n}" id="nota{n}">'
                     f'<label for="nota{n}" aria-label="{n} de 5">★</label>' for n in (5, 4, 3, 2, 1))
-    return (f'<dialog class="sheetdlg enc" id="encDlg" aria-label="Califica el pronóstico" '
+    # respaldo sin conexión: lo que la propia página pronosticó (la encuesta prefiere el pronóstico guardado)
+    fc = {f'{r_["fecha"]}|{r_["sitio"]}': {
+        "veredicto": r_["veredicto"], "techo_m": r_["techo_m"], "termicas_ms": r_["termicas_ms"],
+        "viento_kmh": r_["viento_kmh"], "rachas_kmh": r_["rachas_kmh"],
+        "sobredesarrollo": r_["riesgo"]["sobredesarrollo"]} for r_ in record}
+    fc_json = json.dumps(fc, ensure_ascii=False).replace("<", "\\u003c")
+    return (f'<script type="application/json" id="fcData">{fc_json}</script>'
+            f'<dialog class="sheetdlg enc" id="encDlg" aria-label="Califica el pronóstico" '
             f'data-url="{SUPABASE_URL}" data-key="{SUPABASE_KEY}">'
             '<div class="map-h"><div><b>Califica el pronóstico</b><span>anónimo · 30 segundos</span></div>'
             '<button type="button" data-close>Cerrar</button></div>'
@@ -1103,12 +1125,12 @@ def survey_html():
             f'<div class="enc-2"><label>Despegue<select name="sitio">{sites}</select></label>'
             '<label>Día<select name="fecha"></select></label></div>'
             + q("¿Volaste?", opts("volo", [("si", "Sí, volé"), ("no", "Fui y no se pudo")]))
-            + q("Nota al pronóstico", f'<div class="stars">{stars}</div>')
+            + q("Nota al pronóstico", f'<div class="stars">{stars}</div>', fc="nota")
             + '<p class="enc-hint">Comparado con lo que decía la app:</p>'
-            + q("Techo", opts("techo", [("menor", "Más bajo"), ("igual", "Acertó"), ("mayor", "Más alto")]), " data-volo")
-            + q("Térmicas", opts("termicas", [("menor", "Más débiles"), ("igual", "Acertó"), ("mayor", "Más fuertes")]), " data-volo")
-            + q("Viento", opts("viento", [("menor", "Menos"), ("igual", "Acertó"), ("mayor", "Más")]))
-            + q("¿Hubo sobredesarrollo?", opts("sobredesarrollo", [("si", "Sí"), ("no", "No")]))
+            + q("Techo", opts("techo", [("menor", "Más bajo"), ("igual", "Acertó"), ("mayor", "Más alto")]), " data-volo", "techo")
+            + q("Térmicas", opts("termicas", [("menor", "Más débiles"), ("igual", "Acertó"), ("mayor", "Más fuertes")]), " data-volo", "termicas")
+            + q("Viento", opts("viento", [("menor", "Menos"), ("igual", "Acertó"), ("mayor", "Más")]), fc="viento")
+            + q("¿Hubo sobredesarrollo?", opts("sobredesarrollo", [("si", "Sí"), ("no", "No")]), fc="sobredesarrollo")
             + q("¿Algo que quieras contarnos? <i>(opcional)</i>",
                 '<textarea name="comentario" rows="3" maxlength="500" aria-label="Comentario opcional" '
                 'placeholder="Por ejemplo: el viento entró a las 15:00, o falta un despegue"></textarea>')
@@ -1284,8 +1306,8 @@ def main():
     emitido = datetime.datetime.fromtimestamp(first.stat().st_mtime, CL).strftime("%d-%m-%Y %H:%M")
 
     dates = [datetime.date.fromisoformat(d) for d in DAYS]
-    options = "".join(f'<option value="{i}"{" selected" if i == DEF else ""}>{CODES[s[0]]}</option>' for i, s in enumerate(SITES))
-    options_full = "".join(f'<option value="{i}"{" selected" if i == DEF else ""}>{esc(s[1])} ({CODES[s[0]]})</option>' for i, s in enumerate(SITES))
+    options = site_options(lambda i, s: f'<option value="{i}"{" selected" if i == DEF else ""}>{CODES[s[0]]}</option>')
+    options_full = site_options(lambda i, s: f'<option value="{i}"{" selected" if i == DEF else ""}>{esc(s[1])} ({CODES[s[0]]})</option>')
     chips = ""
     for i, s in enumerate(SITES):
         btns = "".join(
@@ -1488,7 +1510,7 @@ def main():
   </nav>
 </dialog>
 {upd_dlg}
-{survey_html() if WEB else ""}
+{survey_html(record) if WEB else ""}
 
 <script type="application/json" id="mapdata">{map_json}</script>
 <script>window.MAP_LIVE={"true" if WEB else "false"};</script>

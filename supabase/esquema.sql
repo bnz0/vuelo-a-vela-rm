@@ -82,3 +82,26 @@ revoke execute on function privado.aplicar_pronostico(jsonb) from public, anon, 
 revoke execute on function privado.guardar_pronostico() from public, anon, authenticated;
 
 select cron.schedule('guardar-pronostico', '23 * * * *', 'select privado.guardar_pronostico()');
+
+-- Cifras clave del pronóstico guardado de un día, para mostrarlas en la encuesta (es el mismo pronóstico que
+-- ya publica la página; la función no devuelve nada más y sólo mira los últimos 14 días).
+create or replace function public.pronostico_dia(p_fecha date, p_sitio text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'veredicto', p.datos->>'veredicto',
+    'techo_m', p.datos->'techo_m',
+    'termicas_ms', p.datos->'termicas_ms',
+    'rachas_kmh', p.datos->'rachas_kmh',
+    'viento_kmh', coalesce(p.datos->'viento_kmh', (
+      select to_jsonb(round(sum((m->>'viento_superficie_kmh')::numeric * (m->>'peso')::numeric)
+                            / nullif(sum((m->>'peso')::numeric), 0), 2))
+      from jsonb_each(p.datos->'modelos') e(k, m)
+      where m->>'viento_superficie_kmh' is not null)),
+    'sobredesarrollo', p.datos->'riesgo'->'sobredesarrollo')
+  from public.pronosticos p
+  where p.fecha = p_fecha and p.sitio = p_sitio
+    and p_fecha between (now() at time zone 'America/Santiago')::date - 14
+                    and (now() at time zone 'America/Santiago')::date;
+$$;
+revoke execute on function public.pronostico_dia(date, text) from public;
+grant execute on function public.pronostico_dia(date, text) to anon;
