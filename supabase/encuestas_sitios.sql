@@ -1,0 +1,3 @@
+-- Amplía los despegues que acepta la encuesta (RM y Valparaíso). Aplicado el 2026-12-22.
+alter table public.encuestas drop constraint encuestas_sitio_check;
+alter table public.encuestas add constraint encuestas_sitio_check check (sitio in ('lonquen','donjoseluis','lagunillas','vizcachas','manzano','barriga','morro','paidahue','provincia','altovizcachas','naranjo','piramide','alamain','pochoco','farellones','blackpark','franciscano','santuario','arqueado','pelados','batuco','colina','mirasol','tunquen','olmue','saavedra','renaca','pataguas','planeadores','lomas2','lomas','maitencillo','entrenamiento','mantos','almendro'));

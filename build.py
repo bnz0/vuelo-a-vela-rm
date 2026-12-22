@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Pronóstico para Vuelo a Vela (POC) — sitios de parapente de la Región Metropolitana.
+Pronóstico para Vuelo a Vela (POC) — sitios de parapente de las regiones Metropolitana y de Valparaíso.
 
 Sustituye el boletín de la DMC (que dependía de la radiosonda de Santo Domingo 85586,
 sin lanzamientos desde ~24-jul-2026) por un sondeo pronosticado de Open-Meteo.
@@ -13,7 +13,7 @@ Uso:
 Para una versión diaria: cron con `--fetch` cada mañana y luego re-publicar
 vuelo-a-vela-dashboard.html como Artifact (o servirlo estático).
 """
-import json, math, datetime, html, pathlib, sys, base64, shutil, subprocess, os
+import json, math, time, datetime, html, pathlib, sys, base64, shutil, subprocess, os
 from zoneinfo import ZoneInfo
 import urllib.parse, urllib.request, urllib.error
 
@@ -36,19 +36,54 @@ SUPABASE_KEY = "sb_publishable_jEUzJ6uqTZxWQaxsur6fsw_-e-hrhjj"
 
 # clave, nombre, lat, lon, elev_despegue (m, del DEM salvo Vizcachas), nota
 SITES = [
+    ("lonquen", "Lonquén", -33.709, -70.842, 508, "Sector Recreo · Región Metropolitana"),
+    ("donjoseluis", "Cerro Don José Luis", -33.645, -70.946, 485, "Talagante · Región Metropolitana"),
+    ("lagunillas", "Lagunillas", -33.607, -70.282, 2483, "San José de Maipo · Región Metropolitana"),
     ("vizcachas", "Vizcachas",        -33.594000, -70.505000,  980, "Ladera W · Puente Alto / Camino al Volcán"),
+    ("manzano", "El Manzano", -33.581, -70.379, 1245, "Cajón del Maipo · Región Metropolitana"),
+    ("barriga", "Cuesta Barriga", -33.525, -70.923, 737, "Lo Prado · Región Metropolitana"),
     ("morro",     "Morro La Reina",   -33.465340, -70.482246, 2200, "Precordillera de La Reina · sobre Santiago oriente"),
+    ("paidahue", "Paidahue", -33.44142, -70.501199, 1200, "Sector Paidahue · Región Metropolitana"),
+    ("provincia", "Cerro Provincia", -33.424999, -70.439, 2717, "El Arrayán · Región Metropolitana"),
+    ("altovizcachas", "Alto las Vizcachas", -33.423835, -70.478112, 1800, "Parque Cordillera · Región Metropolitana"),
     ("naranjo",   "Alto del Naranjo", -33.399433, -70.453362, 1890, "Ruta a Cerro Provincia · sube-y-baja largo, sin retirada fácil"),
     ("piramide",  "Pirámide",         -33.3813645, -70.6079658, 730, "Sector La Pirámide · extremo norte del cerro San Cristóbal"),
+    ("alamain", "El Alamaín", -33.369999, -70.618, 947, "Santiago · Región Metropolitana"),
+    ("pochoco", "Pochoco", -33.357999, -70.452, 1640, "Pochoco Flypark · El Arrayán · Región Metropolitana"),
+    ("farellones", "Farellones", -33.348999, -70.305, 2571, "Alta cordillera · Región Metropolitana"),
+    ("blackpark", "Black Park", -33.331, -70.667, 759, "Huechuraba · Región Metropolitana"),
+    ("franciscano", "Franciscano", -33.319, -70.262, 3545, "Alta cordillera · Farellones · Región Metropolitana"),
+    ("santuario", "Santuario de la Naturaleza", -33.313, -70.475, 1505, "La Dehesa · Región Metropolitana"),
     ("arqueado",  "Cerro Arqueado",   -33.300809, -70.513277, 1490, "Club de Vuelo Cerro Arqueado · cordón norte de la RM, sobre Chicureo"),
+    ("pelados", "Los Pelados", -33.278, -70.48, 2148, "La Dehesa · Región Metropolitana"),
+    ("batuco", "Batuco", -33.183, -70.822, 780, "Batuco · Región Metropolitana"),
+    ("colina", "Colina", -33.174, -70.648, 705, "Colina · Región Metropolitana"),
+    ("mirasol", "Mirasol", -33.319, -71.652, 35, "Costa · Algarrobo · Región de Valparaíso"),
+    ("tunquen", "Tunquén", -33.295, -71.651, 30, "Costa · Tunquén · Región de Valparaíso"),
     ("olmue",     "Olmué",            -33.0022203, -71.1545331,  522, "Cordillera de la Costa · valle de Olmué, Región de Valparaíso"),
+    ("saavedra", "Morro Saavedra", -32.957, -70.698, 1321, "Sector Casuto · Región de Valparaíso"),
+    ("renaca", "Reñaca", -32.948206, -71.547211, 70, "Costa · Viña del Mar · Región de Valparaíso"),
     ("pataguas",  "Las Pataguas",     -32.9015953, -71.1877835,  396, "Cordillera de la Costa · sector Las Pataguas, Región de Valparaíso"),
+    ("planeadores", "Club Planeadores Vitacura", -32.802, -70.519, 1183, "Cariño Botado · Región de Valparaíso"),
+    ("lomas2", "Lomas del Rincón II", -32.734, -71.357, 469, "Lomas del Rincón · Región de Valparaíso"),
+    ("lomas", "Lomas del Rincón", -32.697, -71.354, 672, "Lomas del Rincón · Región de Valparaíso"),
     ("maitencillo", "Maitencillo",   -32.6781747, -71.4420759,   56, "Costa · Maitencillo, Región de Valparaíso"),
+    ("entrenamiento", "Cerro Entrenamiento", -32.674, -70.684, 843, "Rinconada de Silva · Región de Valparaíso"),
+    ("mantos", "Los Mantos", -32.673, -70.901, 1304, "Los Cerrillos · Región de Valparaíso"),
+    ("almendro", "Cerro El Almendro", -32.67, -70.571, 1891, "Campos de Ahumada · Región de Valparaíso"),
 ]
 
 # siglas para los selectores (los títulos conservan el nombre completo)
-CODES = {"vizcachas": "VIZ", "morro": "MRN", "naranjo": "NJO", "piramide": "PIR", "arqueado": "ARQ", "olmue": "OLM", "pataguas": "PAT", "maitencillo": "MAI"}
-REGION = {"olmue": "Región de Valparaíso", "pataguas": "Región de Valparaíso", "maitencillo": "Región de Valparaíso"}
+CODES = {"vizcachas": "VIZ", "morro": "MRN", "naranjo": "NJO", "piramide": "PIR", "arqueado": "ARQ", "olmue": "OLM", "pataguas": "PAT", "maitencillo": "MAI",
+    "lonquen": "LNQ", "donjoseluis": "DJL", "lagunillas": "LAG", "manzano": "MNZ", "barriga": "BAR",
+    "paidahue": "PAI", "provincia": "PRV", "altovizcachas": "AVZ", "alamain": "ALM", "pochoco": "POC",
+    "farellones": "FAR", "blackpark": "BLP", "franciscano": "FRA", "santuario": "SAN", "pelados": "PEL",
+    "batuco": "BTC", "colina": "CLN", "mirasol": "MIR", "tunquen": "TUN", "saavedra": "SAA",
+    "renaca": "REN", "planeadores": "CPV", "lomas2": "LR2", "lomas": "LR1", "entrenamiento": "ENT",
+    "mantos": "MAN", "almendro": "ADR"}
+REGION = {"olmue": "Región de Valparaíso", "pataguas": "Región de Valparaíso", "maitencillo": "Región de Valparaíso",
+    "mirasol": "Región de Valparaíso", "tunquen": "Región de Valparaíso", "saavedra": "Región de Valparaíso", "renaca": "Región de Valparaíso", "planeadores": "Región de Valparaíso",
+    "lomas2": "Región de Valparaíso", "lomas": "Región de Valparaíso", "entrenamiento": "Región de Valparaíso", "mantos": "Región de Valparaíso", "almendro": "Región de Valparaíso"}
 DEF = [s[0] for s in SITES].index("arqueado")   # despegue que se muestra al abrir la página
 
 # clave, id Open-Meteo, etiqueta, nota corta
@@ -93,6 +128,9 @@ def _km(la1, lo1, la2, lo2):
     return 12742 * math.asin(math.sqrt(a))
 
 
+PAUSE = 1.2   # s entre despegues y modelo; cada petición cuenta como ~7 llamadas (límite gratuito: 600/min)
+
+
 def fetch():
     DATA.mkdir(exist_ok=True)
     for mkey, mid, *_ in MODELS:
@@ -111,6 +149,7 @@ def fetch():
                 raw = _download(url.replace("precipitation_probability%2C", ""))
             (DATA / f"{mkey}_{skey}.json").write_bytes(raw)
             print("fetched", mkey, skey)
+            time.sleep(PAUSE)
     fetch_week()
     fetch_carta()
 
