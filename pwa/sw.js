@@ -1,6 +1,6 @@
 // Sin conexión: se muestra el último pronóstico que se alcanzó a cargar.
 // La página va primero a la red (para no quedarse con datos viejos); fotos, íconos y fuentes, primero de la caché.
-const CACHE = 'vav-v2';
+const CACHE = 'vav-v3';
 const SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'img/cb.jpg', 'img/storm.jpg', 'img/cloudy.jpg', 'img/vuelo.jpg'];
 
 self.addEventListener('install', e => {
@@ -20,7 +20,14 @@ self.addEventListener('fetch', e => {
     if (res.ok || res.type === 'opaque') { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req.mode === 'navigate' ? './' : req, copy)); }
     return res;
   };
-  if (req.mode === 'navigate') {
+  if (url.pathname.includes('/sitios/')) {
+    // datos de un despegue: primero la red; sin señal, lo último que se bajó (una copia por despegue)
+    const key = url.origin + url.pathname;
+    e.respondWith(fetch(req, {cache: 'no-cache'}).then(res => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(key, copy)); }
+      return res;
+    }).catch(() => caches.match(key).then(hit => hit || Response.error())));
+  } else if (req.mode === 'navigate') {
     e.respondWith(fetch(req, {cache: 'no-cache'}).then(save).catch(() => caches.match('./')));
   } else {
     e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(save)));

@@ -14,13 +14,55 @@
     all('select[data-site-pick]').forEach(function(s){ s.value=sel.site; });
     var h=document.querySelector('.hl[data-hero="'+sel.site+'-'+sel.day+'"]');
     if(h) hero.dataset.sky=h.dataset.sky;
+    var emit=loaded[sel.site];
+    if(emit){
+      hero.dataset.emit=emit;
+      document.querySelector('.stamp b').textContent='Emitido '+emit.slice(0,5)+' · '+emit.slice(11);
+      refreshStale();
+    }
   }
 
-  all('button[data-k]').forEach(function(b){
-    b.addEventListener('click',function(){ sel[b.dataset.k]=b.dataset.v; apply(); });
+  // web: cada despegue se baja al elegirlo; sin SITE_FILES (Artifact) ya vienen todos en la página
+  var FILES=window.SITE_FILES, loaded={}, pending={}, pick=0, refreshStale=function(){};
+  loaded[sel.site]=hero.dataset.emit;
+  function load(i){
+    if(!FILES || loaded[i]) return Promise.resolve();
+    if(!pending[i]) pending[i]=fetch('sitios/'+FILES.keys[i]+'.html?v='+FILES.v)
+      .then(function(r){ if(!r.ok) throw new Error(r.status); return r.text(); })
+      .then(function(text){
+        var box=document.createElement('template'); box.innerHTML=text;
+        var emit=box.content.querySelector('[data-emit]').dataset.emit;
+        Array.prototype.forEach.call(box.content.querySelectorAll('template[data-for]'),function(t){
+          all('[data-slot="'+t.dataset.for+'"]').forEach(function(slot){ slot.appendChild(t.content.cloneNode(true)); });
+        });
+        loaded[i]=emit;
+      })
+      .catch(function(err){ delete pending[i]; throw err; });
+    return pending[i];
+  }
+  function loadError(msg){ all('[data-loaderr]').forEach(function(el){ el.hidden=!msg; el.textContent=msg||''; }); }
+  function choose(i){
+    var mine=++pick;
+    loadError('');
+    document.body.classList.add('loading');
+    load(i).then(function(){
+      if(mine!==pick) return;
+      sel.site=i; apply();
+    }).catch(function(){
+      if(mine!==pick) return;
+      apply();   // el selector vuelve al despegue que se está mostrando
+      loadError('No se pudo cargar ese despegue. Sin señal sólo se ven los que ya abriste.');
+    }).then(function(){ if(mine===pick) document.body.classList.remove('loading'); });
+  }
+
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('button[data-k]');
+    if(b){ sel[b.dataset.k]=b.dataset.v; apply(); }
+    var m=e.target.closest('[data-map]');
+    if(m) openMap(+m.dataset.map);
   });
   all('select[data-site-pick]').forEach(function(s){
-    s.addEventListener('change',function(){ sel.site=s.value; apply(); });
+    s.addEventListener('change',function(){ choose(s.value); });
   });
 
   // ayudas (i): un toque abre, otro toque (o fuera) cierra
@@ -73,7 +115,6 @@
     mapDlg.showModal();
     if(window.MAP_LIVE) loadLeaflet(function(){ draw(s); });
   }
-  all('[data-map]').forEach(function(b){ b.addEventListener('click',function(){ openMap(+b.dataset.map); }); });
   document.getElementById('mapClose').addEventListener('click',function(){ mapDlg.close(); });
   mapDlg.addEventListener('click',function(e){ if(e.target===mapDlg) mapDlg.close(); });
 
@@ -230,6 +271,7 @@
           'emitido el '+emit.slice(0,5)+' a las '+emit.slice(11)+(old?'. «Hoy» se refiere a ese día.':'');
       });
     };
+    refreshStale=stale;
     stale();
     window.addEventListener('online',stale); window.addEventListener('offline',stale);
     document.addEventListener('visibilitychange',function(){

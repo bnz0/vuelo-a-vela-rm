@@ -1291,6 +1291,9 @@ def photo_css():
     return "".join(css)
 
 
+SLOTS = ("titles", "infos", "chips", "segs", "apprs", "panels", "weeks")
+
+
 def main():
     data = {}
     for s in SITES:
@@ -1308,28 +1311,26 @@ def main():
     dates = [datetime.date.fromisoformat(d) for d in DAYS]
     options = site_options(lambda i, s: f'<option value="{i}"{" selected" if i == DEF else ""}>{CODES[s[0]]}</option>')
     options_full = site_options(lambda i, s: f'<option value="{i}"{" selected" if i == DEF else ""}>{esc(s[1])} ({CODES[s[0]]})</option>')
-    chips = ""
+    part = [dict.fromkeys(SLOTS, "") for _ in SITES]   # el HTML propio de cada despegue
     for i, s in enumerate(SITES):
         btns = "".join(
             f'<button type="button" class="chip" data-k="day" data-v="{j}" aria-pressed="{"true" if j == 0 else "false"}">'
             f'{ui_ico(sky_key([data[(s[0], day, md[0])] for md in MODELS]))}'
             f'<span>{"hoy" if j == 0 else f"{WD[dates[j].weekday()]} {dates[j].day:02d}"}</span></button>'
             for j, day in enumerate(DAYS))
-        chips += f'<div class="chips" data-days="{i}"{"" if i == DEF else " hidden"}>{btns}</div>'
-    segs = ""
+        part[i]["chips"] = f'<div class="chips" data-days="{i}"{"" if i == DEF else " hidden"}>{btns}</div>'
     for i, s in enumerate(SITES):
         ms = [data[(s[0], DAYS[0], md[0])] for md in MODELS]
         pc = pcts(ms)
         btns = "".join(
             f'<button type="button" data-k="mod" data-v="{n}" aria-pressed="{"true" if n == 0 else "false"}" '
             f'title="{esc(md[3])}">Modelo {esc(md[2])} <small>{pc[n]} %</small></button>' for n, md in enumerate(MODELS))
-        segs += f'<div class="seg" data-segs="{i}"{"" if i == DEF else " hidden"}>{btns}</div>'
-    titles = infos = ""
+        part[i]["segs"] = f'<div class="seg" data-segs="{i}"{"" if i == DEF else " hidden"}>{btns}</div>'
     for i, s in enumerate(SITES):
         for j, day in enumerate(DAYS):
             t_, i_ = hero_blocks([data[(s[0], day, md[0])] for md in MODELS], i, j, dates[j])
-            titles += t_
-            infos += i_
+            part[i]["titles"] += t_
+            part[i]["infos"] += i_
 
     carta = DATA / "carta.jpg"
     carta_uri = carta_fig = ""
@@ -1355,7 +1356,6 @@ def main():
                "Viento: media 10–19 h, lleno = 40 km/h; la flecha indica hacia dónde sopla. Temperatura: máxima, lleno = 40 °C. "
                "Cifras: máxima / mínima en °C. ★ = sin riesgo de lluvia, sobredesarrollo ni viento fuerte (GFS + ICON). "
                "Pronóstico GFS en superficie: la confianza baja desde el día 4–5.")
-    weeks = ""
     record = []
     for i, s_ in enumerate(SITES):
         wd = week_days(s_[0])
@@ -1366,24 +1366,27 @@ def main():
                 if j_ == 0:   # se registra sólo el pronóstico del mismo día
                     record.append(forecast_record(s_[0], d_, j_, ms_))
             good = {d_ for d_, ms_ in analysed.items() if assess(ms_)[1] == REC[0]}
-            weeks += (f'<section class="wk" data-site="{i}"{"" if i == DEF else " hidden"}>'
+            part[i]["weeks"] = (f'<section class="wk" data-site="{i}"{"" if i == DEF else " hidden"}>'
                       f'<div class="map-h"><div><b>Próximos 7 días {ttmark(wk_help)}</b><span>{esc(s_[1])}</span></div>'
                       f'<button type="button" data-close>Cerrar</button></div>'
                       f'<div class="card wk-in">{html_week(wd, good)}</div></section>')
 
-    apprs = ""
     for i, s in enumerate(SITES):
         for j, day in enumerate(DAYS):
             dd = datetime.date.fromisoformat(day)
             dl = ("hoy " if j == 0 else "") + f'{WD[dd.weekday()]} {dd.day:02d}-{MES[dd.month-1]}'
-            apprs += render_appr([data[(s[0], day, md[0])] for md in MODELS], i, j, dl)
+            part[i]["apprs"] += render_appr([data[(s[0], day, md[0])] for md in MODELS], i, j, dl)
 
-    panels = ""
     for i, s in enumerate(SITES):
         for j, day in enumerate(DAYS):
             for n, md in enumerate(MODELS):
-                panels += render_site(data[(s[0], day, md[0])], i, j, n)
+                part[i]["panels"] += render_site(data[(s[0], day, md[0])], i, j, n)
 
+    # web: la página lleva sólo el despegue inicial y baja los demás al elegirlos (sitios/<clave>.html);
+    # el Artifact no puede pedir archivos, así que los lleva todos
+    def slot(k):
+        inner = part[DEF][k] if WEB else "".join(p[k] for p in part)
+        return f'<div data-slot="{k}">{inner}</div>'
     rate_menu = '<button type="button" data-rate>Calificar el pronóstico</button>' if WEB else ''
     rate_btn = '<button type="button" class="weekbtn" data-rate>★ ¿Volaste? Califica el pronóstico</button>' if WEB else ''
     upd_btn = '' if WEB else '<button type="button" id="btnUpdate">Actualizar pronóstico</button>'
@@ -1429,6 +1432,14 @@ def main():
     bgs = "".join(f'<div class="bg" data-k="{k}"></div>' for k in PHOTOS)
     first_models = [data[(SITES[DEF][0], DAYS[0], md[0])] for md in MODELS]
     emit_d, emit_h = emitido[:5], emitido[-5:]
+    files_json = "null"
+    if WEB:
+        (OUT.parent / "sitios").mkdir(parents=True, exist_ok=True)
+        for i, s in enumerate(SITES):
+            (OUT.parent / "sitios" / f"{s[0]}.html").write_text(
+                f'<i data-emit="{emitido}"></i>'
+                + "".join(f'<template data-for="{k}">{part[i][k]}</template>' for k in SLOTS), encoding="utf-8")
+        files_json = json.dumps({"v": int(first.stat().st_mtime), "keys": [s[0] for s in SITES]})
     tpl = f'''{web_head}<title>Pronóstico para Vuelo a Vela RM</title>
 <meta name="description" content="Sondeo de modelo (GFS / ICON) para sitios de parapente de la Región Metropolitana, en reemplazo del boletín DMC sin radiosonda.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1446,32 +1457,34 @@ def main():
   <div class="hero-b">
     <p class="stale" data-stale hidden></p>
     <p class="kicker">Pronóstico para vuelo a vela</p>
-    {titles}
-    {infos}
+    {slot("titles")}
+    {slot("infos")}
     <div class="pick">
       <label><span>Despegue</span><select data-site-pick>{options_full}</select></label>
       <a class="round" href="#apreciacion" aria-label="Ver la apreciación del día">{ui_ico("down")}</a>
     </div>
-    {chips}
+    {slot("chips")}
+    <p class="stale main" data-loaderr hidden></p>
   </div>
 </header>
 
 <main class="sheet">
   <nav class="dock" aria-label="Despegue y día">
     <select data-site-pick aria-label="Despegue">{options}</select>
-    {chips}
+    {slot("chips")}
   </nav>
   <div class="narrow">
     <p class="stale main" data-stale hidden></p>
-    <div id="apreciacion" class="anchor">{apprs}</div>
+    <p class="stale main" data-loaderr hidden></p>
+    <div id="apreciacion" class="anchor">{slot("apprs")}</div>
     <button type="button" class="weekbtn" data-week>{ui_ico("cal")}Próximos 7 días</button>
     {rate_btn}
     {carta_fig}
   </div>
   <details id="detalle" class="fold anchor">
     <summary><h2 class="sec">Detalle por modelo</h2></summary>
-    {segs}
-    {panels}
+    {slot("segs")}
+    {slot("panels")}
   </details>
   <footer>
     <details><summary>Modelos</summary>
@@ -1492,7 +1505,7 @@ def main():
   <p class="map-note">El modelo no calcula en el despegue: promedia celdas de ~13 km y el pronóstico sale del <b>centro de la celda</b> más cercana.</p>
   <a id="mapExt" href="#" target="_blank" rel="noopener">Abrir en OpenStreetMap ↗</a>
 </dialog>
-<dialog class="sheetdlg" id="weekDlg" aria-label="Pronóstico de 7 días">{weeks}</dialog>
+<dialog class="sheetdlg" id="weekDlg" aria-label="Pronóstico de 7 días">{slot("weeks")}</dialog>
 <dialog class="sheetdlg" id="popDlg" aria-label="Detalle del modelo">
   <div class="pop-x"><button type="button" data-close>Cerrar</button></div>
   <div id="popBody"></div>
@@ -1513,7 +1526,7 @@ def main():
 {survey_html(record) if WEB else ""}
 
 <script type="application/json" id="mapdata">{map_json}</script>
-<script>window.MAP_LIVE={"true" if WEB else "false"};</script>
+<script>window.MAP_LIVE={"true" if WEB else "false"};window.SITE_FILES={files_json};</script>
 <script>
 {js}
 </script>'''
