@@ -51,7 +51,7 @@ revoke execute on function privado.limitar_encuestas() from public, anon, authen
 create trigger limitar before insert on public.encuestas
   for each row execute function privado.limitar_encuestas();
 
--- Sólo entra el pronóstico del mismo día. Una corrida posterior lo reemplaza si se emitió hasta las 14:00.
+-- Sólo entra el pronóstico del mismo día. Una corrida posterior lo reemplaza si se emitió hasta las 18:00 (la última programada es la de las 14:07).
 create function privado.aplicar_pronostico(j jsonb) returns int
 language plpgsql set search_path = '' as $$
 declare e timestamptz := (j->>'emitido')::timestamptz; n int;
@@ -63,7 +63,7 @@ begin
   on conflict (fecha, sitio) do update
     set emitido = excluded.emitido, datos = excluded.datos, guardado = now()
     where excluded.emitido > p.emitido
-      and (excluded.emitido at time zone 'America/Santiago')::time <= time '14:00';
+      and (excluded.emitido at time zone 'America/Santiago')::time <= time '18:00';
   get diagnostics n = row_count;
   return n;
 end $$;

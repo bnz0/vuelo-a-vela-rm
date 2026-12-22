@@ -260,15 +260,16 @@
   // sólo en la web publicada: app instalable, aviso de datos atrasados y recarga al volver
   if(window.MAP_LIVE){
     if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});
-    var loaded=Date.now();
+    var openedAt=Date.now();   // no llamarlo `loaded`: ese nombre guarda la hora de cada despegue
     var stale=function(){
       var p={}; new Intl.DateTimeFormat('en-GB',{timeZone:'America/Santiago',day:'2-digit',month:'2-digit',year:'numeric'})
         .formatToParts(new Date()).forEach(function(x){ p[x.type]=x.value; });
-      var emit=hero.dataset.emit, old=emit.slice(0,10)!==p.day+'-'+p.month+'-'+p.year;
+      var today=p.day+'-'+p.month+'-'+p.year, day=hero.dataset.day;
+      var emit=hero.dataset.emit, old=emit.slice(0,10)!==today;
       all('[data-stale]').forEach(function(el){
         el.hidden=!(old || !navigator.onLine);
         el.textContent=(navigator.onLine?'':'Sin conexión · ')+(old?'Pronóstico atrasado: ':'')+
-          'emitido el '+emit.slice(0,5)+' a las '+emit.slice(11)+(old?'. «Hoy» se refiere a ese día.':'');
+          'emitido el '+emit.slice(0,5)+' a las '+emit.slice(11)+(day!==today?'. «Hoy» se refiere al '+day.slice(0,5)+'.':'');
       });
     };
     refreshStale=stale;
@@ -276,7 +277,7 @@
     window.addEventListener('online',stale); window.addEventListener('offline',stale);
     document.addEventListener('visibilitychange',function(){
       if(document.visibilityState!=='visible') return;
-      if(navigator.onLine && Date.now()-loaded>3600000) location.reload(); else stale();
+      if(navigator.onLine && Date.now()-openedAt>3600000) location.reload(); else stale();
     });
   }
 })();

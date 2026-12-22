@@ -108,12 +108,12 @@ HOURLY = ("temperature_2m,dew_point_2m,relative_humidity_2m,wind_speed_10m,wind_
           "boundary_layer_height,pressure_msl,surface_pressure," + _PL)
 
 
-def _download(url, tries=5):
+def _download(url, tries=5, timeout=60):
     """GET con reintentos: desde un runner compartido los timeouts de red son esporádicos."""
     import time
     for n in range(1, tries + 1):
         try:
-            with urllib.request.urlopen(url, timeout=60) as r:
+            with urllib.request.urlopen(url, timeout=timeout) as r:
                 return r.read()
         except Exception as e:
             if n == tries:
@@ -131,38 +131,75 @@ def _km(la1, lo1, la2, lo2):
 PAUSE = 1.2   # s entre despegues y modelo; cada petición cuenta como ~7 llamadas (límite gratuito: 600/min)
 
 
-def fetch():
-    DATA.mkdir(exist_ok=True)
+def _jobs():
+    """Una descarga por archivo: (nombre, destino, url, pausa posterior)."""
     for mkey, mid, *_ in MODELS:
         for skey, name, lat, lon, *_ in SITES:
             q = urllib.parse.urlencode({
                 "latitude": lat, "longitude": lon, "timezone": "America/Santiago",
                 "forecast_days": 7, "models": mid,
                 "daily": "temperature_2m_max,sunrise,sunset", "hourly": HOURLY})
-            url = "https://api.open-meteo.com/v1/forecast?" + q
-            try:
-                raw = _download(url, tries=2)
-            except urllib.error.HTTPError as e:
-                # si el modelo no ofrece probabilidad de lluvia, se pide sin ella
-                if e.code != 400:
-                    raise
-                raw = _download(url.replace("precipitation_probability%2C", ""))
-            (DATA / f"{mkey}_{skey}.json").write_bytes(raw)
-            print("fetched", mkey, skey)
-            time.sleep(PAUSE)
-    fetch_week()
-    fetch_carta()
-
-
-def fetch_week():
-    """Pronóstico de 7 días (GFS) por sitio: sólo nubes, lluvia, temperatura y viento."""
+            yield f"{mkey} {skey}", DATA / f"{mkey}_{skey}.json", "https://api.open-meteo.com/v1/forecast?" + q, PAUSE
+    # 7 días (GFS) por sitio: sólo nubes, lluvia, temperatura y viento
     for skey, name, lat, lon, *_ in SITES:
         q = urllib.parse.urlencode({
             "latitude": lat, "longitude": lon, "timezone": "America/Santiago",
             "forecast_days": 7, "models": "gfs_seamless",
             "hourly": "temperature_2m,cloud_cover,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m"})
-        (DATA / f"week_{skey}.json").write_bytes(_download("https://api.open-meteo.com/v1/forecast?" + q))
-        print("fetched week", skey)
+        yield f"week {skey}", DATA / f"week_{skey}.json", "https://api.open-meteo.com/v1/forecast?" + q, 0.2
+
+
+def _bajar(path, url):
+    """Descarga y guarda; si algo falla, el archivo anterior queda intacto."""
+    try:
+        raw = _download(url, tries=1, timeout=30)
+    except urllib.error.HTTPError as e:
+        # si el modelo no ofrece probabilidad de lluvia, se pide sin ella
+        if e.code != 400 or "precipitation_probability" not in url:
+            raise
+        raw = _download(url.replace("precipitation_probability%2C", ""), tries=1, timeout=30)
+    json.loads(raw)["hourly"]   # una respuesta cortada o de error no reemplaza a la anterior
+    path.write_bytes(raw)
+
+
+def fetch():
+    """Dos vueltas: la segunda pide sólo lo que falló. Lo que siga fallando conserva el dato anterior
+    y se vuelve a intentar en la siguiente actualización programada."""
+    DATA.mkdir(exist_ok=True)
+    pending = list(_jobs())
+    for n in (1, 2):
+        failed = []
+        for job in pending:
+            label, path, url, pause = job
+            try:
+                _bajar(path, url)
+                print("fetched", label, flush=True)
+            except Exception as e:
+                print(f"  falló {label}: {e}", flush=True)
+                failed.append(job)
+            time.sleep(pause)
+        pending = failed
+        if not pending or n == 2:
+            break
+        print(f"segunda vuelta: {len(pending)} descargas que fallaron")
+        time.sleep(20)
+    if pending:
+        print("sin datos nuevos (queda lo anterior):", ", ".join(j[0] for j in pending))
+    fetch_carta()
+
+
+def _usable(skey):
+    """Hay datos de ambos modelos, nuevos o anteriores, que todavía cubren los tres días de la página."""
+    for mkey, *_ in MODELS:
+        f = DATA / f"{mkey}_{skey}.json"
+        if not f.exists() or not any(t.startswith(DAYS[-1]) for t in load(mkey, skey)["hourly"]["time"]):
+            return False
+    return True
+
+
+def _fetched_at(skey):
+    """Hora de descarga del dato más antiguo que usa el despegue."""
+    return datetime.datetime.fromtimestamp(min((DATA / f"{m[0]}_{skey}.json").stat().st_mtime for m in MODELS), CL)
 
 
 def fetch_carta():
@@ -1065,7 +1102,7 @@ def week_days(skey):
         days.setdefault(t[:10], []).append((int(t[11:13]), k))
     out = []
     for d, hs in sorted(days.items()):
-        if len(hs) < 20:
+        if len(hs) < 20 or d < DAYS[0]:
             continue
         def g(key, rng=None):
             return [h[key][k] for hr, k in hs if (rng is None or rng[0] <= hr <= rng[1]) and h[key][k] is not None]
@@ -1334,6 +1371,15 @@ SLOTS = ("titles", "infos", "chips", "segs", "apprs", "panels", "weeks")
 
 
 def main():
+    global SITES, DEF
+    missing = [s[0] for s in SITES if not _usable(s[0])]
+    SITES = [s for s in SITES if s[0] not in missing]
+    if not SITES:
+        sys.exit("sin datos vigentes para ningún despegue: se mantiene la publicación anterior")
+    if missing:
+        print("fuera de esta publicación, sin datos:", ", ".join(missing))
+    keys = [s[0] for s in SITES]
+    DEF = keys.index("arqueado") if "arqueado" in keys else 0
     data = {}
     for s in SITES:
         for day in DAYS:
@@ -1344,8 +1390,11 @@ def main():
         for day in DAYS:
             set_weights([data[(s[0], day, m[0])] for m in MODELS])
 
-    first = DATA / f"{MODELS[0][0]}_{SITES[0][0]}.json"
-    emitido = datetime.datetime.fromtimestamp(first.stat().st_mtime, CL).strftime("%d-%m-%Y %H:%M")
+    # cada despegue lleva su propia hora: uno que no se pudo actualizar muestra la de su dato anterior
+    at = {s[0]: _fetched_at(s[0]) for s in SITES}
+    latest = max(at.values())
+    emitido = latest.strftime("%d-%m-%Y %H:%M")
+    emit_of = {k: t.strftime("%d-%m-%Y %H:%M") for k, t in at.items()}
 
     dates = [datetime.date.fromisoformat(d) for d in DAYS]
     options = site_options(lambda i, s: f'<option value="{i}"{" selected" if i == DEF else ""}>{CODES[s[0]]}</option>')
@@ -1402,7 +1451,8 @@ def main():
             analysed = week_models(s_, [d["date"].isoformat() for d in wd])
             for d_, ms_ in analysed.items():
                 j_ = (datetime.date.fromisoformat(d_) - _BASE).days
-                if j_ == 0:   # se registra sólo el pronóstico del mismo día
+                # se registra sólo el pronóstico del mismo día, y sólo con datos bajados hoy
+                if j_ == 0 and at[s_[0]].date() == _BASE:
                     record.append(forecast_record(s_[0], d_, j_, ms_))
             good = {d_ for d_, ms_ in analysed.items() if assess(ms_)[1] == REC[0]}
             part[i]["weeks"] = (f'<section class="wk" data-site="{i}"{"" if i == DEF else " hidden"}>'
@@ -1457,10 +1507,10 @@ def main():
         for f in (HERE / "pwa").iterdir():
             if not f.name.startswith("."):
                 shutil.copy(f, OUT.parent / f.name)
-        stamp = datetime.datetime.fromtimestamp(first.stat().st_mtime, CL).isoformat(timespec="seconds")
+        stamp = latest.isoformat(timespec="seconds")
         (OUT.parent / "pronostico.json").write_text(
             json.dumps({"emitido": stamp, "pronosticos": record}, ensure_ascii=False), encoding="utf-8")
-    foot_lim = ('Este panel es una <b>foto</b> de una corrida; se regenera sola dos veces al día (hacia las 8:00 y las 12:00, hora de Chile; GitHub puede atrasarla).' if WEB else
+    foot_lim = ('Este panel es una <b>foto</b> de una corrida; se regenera sola tres veces al día (hacia las 8:00, 12:00 y 14:00, hora de Chile; GitHub puede atrasarla).' if WEB else
                 'Este panel es una <b>foto</b> de una corrida; no se actualiza solo (el sandbox del Artifact bloquea peticiones externas, por eso los datos van incrustados).')
     css = (HERE / "ui" / "style.css").read_text(encoding="utf-8")
     js = (HERE / "ui" / "app.js").read_text(encoding="utf-8")
@@ -1470,15 +1520,16 @@ def main():
     map_json = json.dumps(map_data(), ensure_ascii=False).replace("</", "<\\/")
     bgs = "".join(f'<div class="bg" data-k="{k}"></div>' for k in PHOTOS)
     first_models = [data[(SITES[DEF][0], DAYS[0], md[0])] for md in MODELS]
-    emit_d, emit_h = emitido[:5], emitido[-5:]
+    emit_def = emit_of[SITES[DEF][0]] if WEB else emitido
+    emit_d, emit_h = emit_def[:5], emit_def[-5:]
     files_json = "null"
     if WEB:
         (OUT.parent / "sitios").mkdir(parents=True, exist_ok=True)
         for i, s in enumerate(SITES):
             (OUT.parent / "sitios" / f"{s[0]}.html").write_text(
-                f'<i data-emit="{emitido}"></i>'
+                f'<i data-emit="{emit_of[s[0]]}"></i>'
                 + "".join(f'<template data-for="{k}">{part[i][k]}</template>' for k in SLOTS), encoding="utf-8")
-        files_json = json.dumps({"v": int(first.stat().st_mtime), "keys": [s[0] for s in SITES]})
+        files_json = json.dumps({"v": int(time.time()), "keys": [s[0] for s in SITES]})
     tpl = f'''{web_head}<title>Pronóstico para Vuelo a Vela RM</title>
 <meta name="description" content="Sondeo de modelo (GFS / ICON) para sitios de parapente de la Región Metropolitana, en reemplazo del boletín DMC sin radiosonda.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1487,7 +1538,7 @@ def main():
 {css}
 </style>
 
-<header class="hero" id="hero" data-emit="{emitido}" data-def="{DEF}" data-sky="{photo_key(first_models)}">
+<header class="hero" id="hero" data-emit="{emit_def}" data-day="{dates[0]:%d-%m-%Y}" data-def="{DEF}" data-sky="{photo_key(first_models)}">
   {bgs}
   <div class="top">
     <button type="button" class="burger" id="btnMenu" aria-label="Menú"><i></i><i></i><i></i></button>

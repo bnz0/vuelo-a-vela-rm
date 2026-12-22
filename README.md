@@ -53,13 +53,17 @@ https://claude.ai/code/artifact/1ba1147c-c249-4e14-b9d0-53a7b9f962dd ).
 
 ## Publicación web (GitHub Pages)
 
-`.github/workflows/pages.yml` corre dos veces al día (08:07 y 12:07, hora de Chile) y en cada push:
+`.github/workflows/pages.yml` corre tres veces al día (08:07, 12:07 y 14:07, hora de Chile) y en cada push:
 ejecuta `WEB_BUILD=1 OUT_HTML=_site/index.html python3 build.py --fetch` y publica
 `_site/` en GitHub Pages. `WEB_BUILD` genera un HTML completo (doctype, viewport) sin el
 botón "Actualizar pronóstico", que sólo tiene sentido dentro del Artifact. Si la Armada
 bloquea la descarga de la carta, se usa la última `data/carta.jpg` versionada en el repo.
 Ojo: GitHub desactiva los workflows programados de repos públicos tras 60 días sin
 actividad; basta un commit para reactivarlos.
+
+Si una descarga falla se reintenta una sola vez en la misma corrida, al final. Si vuelve a fallar se
+publica con el dato anterior (guardado en la caché de Actions), con su hora de emisión y un aviso, y
+se vuelve a pedir en la siguiente corrida. Un despegue sin ningún dato vigente queda fuera.
 
 ## Versión diaria (Artifact)
 
@@ -99,7 +103,7 @@ en el modo web. Sin conexión muestra el último pronóstico cargado, con aviso 
 ## Registro de pronósticos y encuesta
 
 La web publica `pronostico.json` (lo pronosticado para hoy, por despegue y modelo). Una base en Supabase lo lee
-cada hora y guarda un registro por despegue y día: el emitido ese mismo día (la última corrida hasta las 14:00). La encuesta «¿Volaste?» es anónima: la página sólo puede agregar respuestas, no leerlas.
+cada hora y guarda un registro por despegue y día: el emitido ese mismo día (la última corrida hasta las 18:00). La encuesta «¿Volaste?» es anónima: la página sólo puede agregar respuestas, no leerlas.
 El esquema está en `supabase/esquema.sql`. Los datos no viven en este repositorio.
 
 El plan gratuito de Supabase pausa los proyectos con poca actividad durante 7 días: si pasa, se reactiva desde su
