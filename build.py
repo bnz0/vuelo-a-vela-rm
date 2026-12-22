@@ -64,7 +64,6 @@ SITES = [
     ("saavedra", "Morro Saavedra", -32.957, -70.698, 1321, "Sector Casuto · Región de Valparaíso"),
     ("renaca", "Reñaca", -32.948206, -71.547211, 70, "Costa · Viña del Mar · Región de Valparaíso"),
     ("pataguas",  "Las Pataguas",     -32.9015953, -71.1877835,  396, "Cordillera de la Costa · sector Las Pataguas, Región de Valparaíso"),
-    ("planeadores", "Club Planeadores Vitacura", -32.802, -70.519, 1183, "Cariño Botado · Región de Valparaíso"),
     ("lomas2", "Lomas del Rincón II", -32.734, -71.357, 469, "Lomas del Rincón · Región de Valparaíso"),
     ("lomas", "Lomas del Rincón", -32.697, -71.354, 672, "Lomas del Rincón · Región de Valparaíso"),
     ("maitencillo", "Maitencillo",   -32.6781747, -71.4420759,   56, "Costa · Maitencillo, Región de Valparaíso"),
@@ -79,10 +78,10 @@ CODES = {"vizcachas": "VIZ", "morro": "MRN", "naranjo": "NJO", "piramide": "PIR"
     "paidahue": "PAI", "provincia": "PRV", "altovizcachas": "AVZ", "alamain": "ALM", "pochoco": "POC",
     "farellones": "FAR", "blackpark": "BLP", "franciscano": "FRA", "santuario": "SAN", "pelados": "PEL",
     "batuco": "BTC", "colina": "CLN", "mirasol": "MIR", "tunquen": "TUN", "saavedra": "SAA",
-    "renaca": "REN", "planeadores": "CPV", "lomas2": "LR2", "lomas": "LR1", "entrenamiento": "ENT",
+    "renaca": "REN", "lomas2": "LR2", "lomas": "LR1", "entrenamiento": "ENT",
     "mantos": "MAN", "almendro": "ADR"}
 REGION = {"olmue": "Región de Valparaíso", "pataguas": "Región de Valparaíso", "maitencillo": "Región de Valparaíso",
-    "mirasol": "Región de Valparaíso", "tunquen": "Región de Valparaíso", "saavedra": "Región de Valparaíso", "renaca": "Región de Valparaíso", "planeadores": "Región de Valparaíso",
+    "mirasol": "Región de Valparaíso", "tunquen": "Región de Valparaíso", "saavedra": "Región de Valparaíso", "renaca": "Región de Valparaíso",
     "lomas2": "Región de Valparaíso", "lomas": "Región de Valparaíso", "entrenamiento": "Región de Valparaíso", "mantos": "Región de Valparaíso", "almendro": "Región de Valparaíso"}
 DEF = [s[0] for s in SITES].index("arqueado")   # despegue que se muestra al abrir la página
 
