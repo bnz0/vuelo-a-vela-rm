@@ -24,7 +24,7 @@ a{color:var(--lime)}
 svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
 /* ---------- portada ---------- */
-.hero{position:relative;min-height:100vh;min-height:min(100svh,900px);display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;isolation:isolate}
+.hero{position:relative;min-height:calc(100vh - 60px);min-height:calc(min(100svh,900px) - 60px);display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;isolation:isolate}
 .bg{position:absolute;inset:0;background:#2a3338 center/cover no-repeat;opacity:0;transition:opacity .5s ease;z-index:-2}
 .hero[data-sky="cb"] .bg[data-k="cb"],.hero[data-sky="storm"] .bg[data-k="storm"],.hero[data-sky="cloudy"] .bg[data-k="cloudy"],.hero[data-sky="vuelo"] .bg[data-k="vuelo"]{opacity:1}
 .bg[data-k="cb"]{filter:brightness(.78)}
@@ -44,6 +44,8 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .loc{display:flex;align-items:center;gap:9px;margin:16px 0 0;color:var(--sky);font-size:15px}
 .facts{display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0 0;font-family:var(--mono);font-size:12.5px;color:#e5e9da}
 .facts b{font-weight:500;color:#fff}
+.airstate{margin:10px 0 0;font-size:15px;color:#e5e9da}
+.airstate b{font-weight:700;color:var(--go)}.airstate[data-sev="cau"] b{color:var(--cau)}.airstate[data-sev="no"] b{color:var(--no)}
 .pick{position:relative;display:flex;align-items:center;gap:10px;margin:20px 0 0;padding:10px 10px 10px 18px;border-radius:999px;background:#c9d6a03d;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 .pick label{flex:1;min-width:0;border-bottom:1.5px solid #10150e;display:flex;align-items:baseline;gap:8px}
 .pick label span{font-size:12px;color:#e5e9da;flex:none}
@@ -63,6 +65,7 @@ select optgroup{font-weight:700;font-style:normal;color:var(--ink-dim)}
 .dock .chip{flex:0 0 auto;min-height:38px;padding:6px 11px;font-size:11.5px;background:var(--card)}
 .dock .chip[aria-pressed="true"]{background:var(--lime)}
 .dock .chip svg{display:none}
+@media(min-width:520px){.dock .chip svg{display:block;width:16px;height:16px}}
 .dock .chips{margin:0;gap:4px}
 .anchor{scroll-margin-top:70px}
 h2.sec{font-family:var(--disp);font-weight:700;font-size:1.55rem;color:var(--lime);margin:56px 6px 16px;line-height:1.15;display:flex;align-items:center;gap:8px;position:relative}
@@ -286,7 +289,8 @@ dialog.mapdlg{margin:auto auto calc(env(safe-area-inset-bottom,0px) + 8px);width
 
 /* botones de la portada y ventanas */
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.actions .mapbtn{margin-left:0}
+.actions .mapbtn{margin-left:0;min-height:46px;padding:10px 20px;gap:8px;font-size:14px}
+.actions .mapbtn svg{width:18px;height:18px}
 .weekbtn,.popbtns button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:10px 18px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-weight:700;font-size:13.5px;color:var(--lime)}
 .weekbtn{width:100%;margin-top:32px}
 .popbtns{display:flex;flex-wrap:wrap;gap:8px}

@@ -325,6 +325,26 @@ def shear_cat(delta):
     return ("DÉBIL", "go") if delta < 10 else ("MODERADA", "cau") if delta < 20 else ("FUERTE", "no")
 
 
+def stability(pts, base, ground, cape, li):
+    """Estabilidad del aire a las 14 h. Gradiente: cuánto se enfría el ambiente por km en 1500 m desde el
+    despegue, sin los primeros 300 m sobre el suelo (ahí el calor de superficie lo exagera).
+    Inversión: base de la primera capa (hasta 1800 m sobre el despegue) donde la temperatura sube."""
+    z0 = max(base, ground + 300)
+    lapse = (sample_temp(pts, z0) - sample_temp(pts, z0 + 1500)) / 1.5
+    inv = next((z for z in range(base, base + 1801, 100)
+                if sample_temp(pts, z + 100) - sample_temp(pts, z) > 0.05), None)
+    convective = cape >= 300 or (li is not None and li <= -3)
+    return lapse, inv, convective
+
+def stab_cat(lapse, convective):
+    """Estado según el gradiente en °C/km (9,8 es la adiabática seca, ~6 la húmeda) y la convección profunda."""
+    if convective: return "MUY INESTABLE", "no"
+    if lapse >= 8: return "INESTABLE", "go"
+    if lapse >= 6.5: return "LEVEMENTE INESTABLE", "go"
+    if lapse >= 4: return "ESTABLE", "cau"
+    return "MUY ESTABLE", "cau"
+
+
 SEV = {"go": 0, "cau": 1, "no": 2}
 # la pregunta no es si se puede volar, sino si es recomendable
 REC = [("RECOMENDABLE", "go"), ("CON PRECAUCIÓN", "cau"), ("POCO RECOMENDABLE", "no")]
@@ -475,6 +495,7 @@ def analyse(site, day, model):
     cape = h["cape"][i18] or 0
     cape_day = max((h["cape"][k] or 0) for k in di)
     li = h["lifted_index"][i18]          # None en ICON (Open-Meteo no lo publica)
+    lapse, inv_z, convective = stability(pts18, elev_real, round(elev), cape_day, li)
     ccmid = max((h["cloud_cover_mid"][k] or 0) for k in di)
     cchigh = max((h["cloud_cover_high"][k] or 0) for k in di)
     if cape_day >= 300 or (li is not None and li <= -3):
@@ -574,6 +595,7 @@ def analyse(site, day, model):
                w10_bar=w10_bar, gust_max=gust_max, gust_hour=gust_hour, gust_factor=gust_factor, surf=surf,
                nubes=nubes, synop=synop, verdict=REC[max(sv for sv, _ in risk.values())], quality=quality, risk=risk, shear=shear, cape_day=cape_day,
                rain_day=rain_day, rain_fly=rain_fly, rain_hrs=rain_hrs, rain_prob=rain_prob, rain=rain,
+               lapse=lapse, inv_z=inv_z, convective=convective,
                wtop=wtop, wtop_dir=wtop_dir, wtop_rate=wtop_rate, therm=therm)
 
 
@@ -970,6 +992,14 @@ def render_appr(models, i, j, daylabel):
     li = next((a["li"] for a in models if a["li"] is not None), None)
     st = esc(rtext("storm", "sobredesarrollo", "Sin señales de sobredesarrollo.")) + kmodels(lambda a: f'CAPE {a["cape_day"]:.0f}') + (
         "" if li is None else f' <span class="ap-k">LI {li:.1f}</span>')
+    # estabilidad del aire (14 h)
+    lapse, schip, inv_z = air_state(models)
+    ev = f'{lapse:.1f}<span class="u">°C/km</span>'
+    et = STAB_TXT[schip[0]]
+    if inv_z is not None:
+        et += f' Inversión a ~{round(inv_z, -2):.0f} m: frena las térmicas a esa altura.'
+    et += ' Enfriamiento por km de altura, en 1500 m desde el despegue (14 h).'
+    et += kmodels(lambda a: f'{a["lapse"]:.1f}' + ("" if a["inv_z"] is None else f' inv. {round(a["inv_z"], -2):.0f} m'))
     # 3 · viento en despegue
     gm = [a for a in models if a["gust_max"] is not None]
     if gm:
@@ -1047,6 +1077,7 @@ def render_appr(models, i, j, daylabel):
     first = "".join([
         ap_row("rain", "Lluvia", rv, rain_chip, rt),
         ap_row("storm", "Tormentas", sv, storm_chip, st),
+        ap_row("therm", "Estabilidad del aire", ev, schip, et),
         ap_row("wind", "Viento en despegue", wv, wind_chip, wt),
         ap_row("temp", "Temperatura máx / mín", tv_, temp_chip, tt_),
     ])
@@ -1278,6 +1309,23 @@ def photo_key(models):
     return "cloudy"
 
 
+STAB_TXT = {
+    "MUY INESTABLE": "Mucha energía convectiva: las nubes pueden crecer hasta tormenta.",
+    "INESTABLE": "El aire caliente sube con facilidad: térmicas bien marcadas.",
+    "LEVEMENTE INESTABLE": "El aire permite térmicas, sin mucha fuerza.",
+    "ESTABLE": "Al aire caliente le cuesta subir: térmicas débiles.",
+    "MUY ESTABLE": "Aire asentado: casi sin térmicas.",
+}
+
+def air_state(models):
+    """Estado ponderado de la atmósfera: (gradiente, (etiqueta, severidad), altura de inversión o None)."""
+    lapse = wavg(models, "lapse")
+    convective = sum(a["w"] for a in models if a["convective"]) >= 0.5
+    inv = [a for a in models if a["inv_z"] is not None]
+    inv_z = wavg(inv, "inv_z") if sum(a["w"] for a in inv) >= 0.5 else None
+    return lapse, stab_cat(lapse, convective), inv_z
+
+
 def hero_blocks(models, i, j, date):
     """Titular, lugar y cifras clave de un sitio y día (mismo criterio que la apreciación)."""
     _, verdict, msg = assess(models)
@@ -1294,9 +1342,12 @@ def hero_blocks(models, i, j, date):
              f'<span>{when}</span><span>{esc(verdict[0].lower())}</span></h1>')
     facts = (f'<span>techo <b>{round(ceil, -1):.0f} m</b></span>'
              f'<span>rachas <b>{gust}</b></span><span>ventana <b>{win}</b></span>')
+    _, stab, inv_z = air_state(models)
+    inv_txt = "" if inv_z is None else f' · inversión a {round(inv_z, -2):.0f} m'
     info = (f'<div data-hero="{key}"{hidden}><p class="loc">{ui_ico("pin")}'
             f'<span>{esc(models[0]["name"])} · {models[0]["elev_real"]} m</span></p>'
             f'<p class="hmsg" data-sev="{verdict[1]}">{esc(msg)}</p>'
+            f'<p class="airstate" data-sev="{stab[1]}">Atmósfera <b>{stab[0].lower()}</b>{inv_txt}</p>'
             f'<p class="facts">{facts}<span class="predf" data-sev="{pcat[1]}">predictibilidad <b>{idx} %</b></span></p>'
             f'<div class="actions"><button type="button" class="mapbtn" data-map="{i}">{ui_ico("map")}Ver mapa</button>'
             f'<button type="button" class="mapbtn" data-week>{ui_ico("cal")}Próximos 7 días</button></div></div>')
@@ -1552,7 +1603,6 @@ def main():
       <label><span>Despegue</span><select data-site-pick>{options_full}</select></label>
       <a class="round" href="#apreciacion" aria-label="Ver la apreciación del día">{ui_ico("down")}</a>
     </div>
-    {slot("chips")}
     <p class="stale main" data-loaderr hidden></p>
   </div>
 </header>
@@ -1577,7 +1627,8 @@ def main():
   </details>
   <footer>
     <details><summary>Modelos</summary>
-    <p><b>GFS</b> (NCEP, ~13 km) trae capa límite convectiva e índice de levantamiento (LI) nativos. <b>ICON</b> (DWD, ~13 km global) no publica esos campos en Open-Meteo: el techo se calcula aquí por el <b>método del índice térmico</b> (adiabática seca desde la superficie hasta cortar el perfil del entorno) y el LI se marca <b>n/d</b> — el riesgo de sobredesarrollo con ICON se evalúa sólo con CAPE y nubosidad media. Muchos pilotos encuentran ICON mejor en la cordillera de Santiago porque resuelve mejor la inversión de subsidencia; conviene contrastar los dos.</p></details>
+    <p><b>GFS</b> (NCEP, ~13 km) trae capa límite convectiva e índice de levantamiento (LI) nativos. <b>ICON</b> (DWD, ~13 km global) no publica esos campos en Open-Meteo: el techo se calcula aquí por el <b>método del índice térmico</b> (adiabática seca desde la superficie hasta cortar el perfil del entorno) y el LI se marca <b>n/d</b> — el riesgo de sobredesarrollo con ICON se evalúa sólo con CAPE y nubosidad media. Muchos pilotos encuentran ICON mejor en la cordillera de Santiago porque resuelve mejor la inversión de subsidencia; conviene contrastar los dos.</p>
+    <p><b>Estabilidad del aire</b> (14 h): cuánto se enfría el ambiente por km en 1500 m desde el despegue (sin los primeros 300 m sobre el suelo). Desde 8 °C/km, inestable; 6,5 a 8, levemente inestable; 4 a 6,5, estable; menos de 4, muy estable. Con CAPE ≥ 300 J/kg o LI ≤ −3 se marca muy inestable. Es informativo: no cambia la recomendación del día.</p></details>
     <details><summary>Método</summary>
     <p>Perfil vertical horario del modelo (temperatura, humedad, viento y altura geopotencial en 925→300 hPa) más radiación y CAPE, vía Open-Meteo. <b>Techo</b> = altura de la capa límite; <b>base de nube</b> = nivel de condensación por convección (Espy); <b>velocidad vertical</b> = w* estimado del flujo de calor sensible y la profundidad de la capa límite; <b>ascenso neto útil</b> ≈ 0,8·w* − 1 m/s; <b>viento en superficie</b> = viento y rachas a 10 m del modelo en la franja 10–19 h. Son estimaciones, no observaciones.</p></details>
     <details><summary>Limitaciones</summary>
