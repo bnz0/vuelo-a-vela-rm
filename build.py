@@ -1243,8 +1243,8 @@ def survey_html(record=()):
             + '<p class="enc-msg" role="status"></p><button type="submit" class="enc-send">Enviar</button></form></dialog>')
 
 
-def html_week(days, good=()):
-    """Lista vertical (teléfono): por día, máx/mín, cuatro filas de marcas (nubes, lluvia, viento, temp. máx) y viento medio."""
+def html_week(days, good=(), ceil={}):
+    """Lista vertical (teléfono): por día, máx/mín, cuatro filas de marcas (nubes, lluvia, viento, temp. máx) viento medio y techo del día."""
     rows = ['<div class="wk-key"><span><i class="k-cd"></i>nubes</span><span><i class="k-rn"></i>lluvia</span>'
             '<span><i class="k-wn"></i>viento</span><span><i class="k-tm"></i>temp. máx</span>'
             '<span><span class="star">★</span>recomendable volar</span></div>']
@@ -1256,6 +1256,8 @@ def html_week(days, good=()):
         dry = "sin nubes" if d["cloud"] < 5 else "sin lluvia"   # nubosidad media 10–19 h
         rain = f'{d["rain"]:.1f} mm' if d["rain"] >= 0.2 else dry
         ok = d["date"].isoformat() in good
+        z = ceil.get(d["date"].isoformat())
+        tc = "—" if z is None else f"{round(z, -1):.0f} m"
         star = ' <span class="star" role="img" aria-label="recomendable para volar">★</span>' if ok else ""
         rows.append(
             f'<div class="wk-r{" ok" if ok else ""}"><div class="wk-d">'
@@ -1266,7 +1268,7 @@ def html_week(days, good=()):
             f'{_ticks(math.sqrt(d["rain"] / 12) if d["rain"] >= 0.2 else 0, cls="rn")}'
             f'{_ticks(d["wind"] / 40, cls="wn")}'
             f'{_ticks(d["tmax"] / 40, cls="tm")}</div>'   # escala 0–40 °C: 4° por marca
-            f'<div class="wk-w"><b>{arrow}{d["wind"]:.0f} km/h</b>{rain}</div></div>')
+            f'<div class="wk-w"><span class="wk-tc">techo <b>{tc}</b></span><b>{arrow}{d["wind"]:.0f} km/h</b>{rain}</div></div>')
     return "".join(rows)
 
 
@@ -1493,7 +1495,7 @@ def main():
     wk_help = ("Nubes: cobertura diurna (10–19 h), 10 marcas = 100 %. Lluvia: mm del día, lleno desde 12 mm. "
                "Viento: media 10–19 h, lleno = 40 km/h; la flecha indica hacia dónde sopla. Temperatura: máxima, lleno = 40 °C. "
                "Cifras: máxima / mínima en °C. ★ = sin riesgo de lluvia, sobredesarrollo ni viento fuerte (GFS + ICON). "
-               "Pronóstico GFS en superficie: la confianza baja desde el día 4–5.")
+               "Techo: metros sobre el nivel del mar (GFS + ICON). El resto es GFS en superficie: la confianza baja desde el día 4–5.")
     record = []
     for i, s_ in enumerate(SITES):
         wd = week_days(s_[0])
@@ -1505,10 +1507,11 @@ def main():
                 if j_ == 0 and at[s_[0]].date() == _BASE:
                     record.append(forecast_record(s_[0], d_, j_, ms_))
             good = {d_ for d_, ms_ in analysed.items() if assess(ms_)[1] == REC[0]}
+            ceil = {d_: wavg(ms_, "ceiling") for d_, ms_ in analysed.items()}
             part[i]["weeks"] = (f'<section class="wk" data-site="{i}"{"" if i == DEF else " hidden"}>'
                       f'<div class="map-h"><div><b>Próximos 7 días {ttmark(wk_help)}</b><span>{esc(s_[1])}</span></div>'
                       f'<button type="button" data-close>Cerrar</button></div>'
-                      f'<div class="card wk-in">{html_week(wd, good)}</div></section>')
+                      f'<div class="card wk-in">{html_week(wd, good, ceil)}</div></section>')
 
     for i, s in enumerate(SITES):
         for j, day in enumerate(DAYS):
