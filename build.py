@@ -1145,6 +1145,12 @@ def week_days(skey):
     return out[:7]
 
 
+def wk_ico(cls):
+    """Ícono que identifica cada fila de la semana (y la leyenda): nube, gota, viento, termómetro."""
+    path = {"cd": UI_ICONS["cloudy"], "rn": ICONS["rain"], "wn": ICONS["wind"], "tm": ICONS["temp"]}[cls]
+    return f'<svg class="wk-ic {cls}" viewBox="0 0 24 24" aria-hidden="true">{path}</svg>'
+
+
 def _ticks(frac, n=10, cls=""):
     """n marcas; las primeras frac·n encendidas (la última parcial por opacidad)."""
     lit = max(0.0, min(1.0, frac)) * n
@@ -1152,7 +1158,7 @@ def _ticks(frac, n=10, cls=""):
     for k in range(n):
         v = max(0.0, min(1.0, lit - k))
         out.append(f'<i style="--o:{v:.2f}"></i>')
-    return f'<span class="tk {cls}">{"".join(out)}</span>'
+    return f'<span class="tk {cls}">{wk_ico(cls)}{"".join(out)}</span>'
 
 
 def week_models(site, dates):
@@ -1243,11 +1249,11 @@ def survey_html(record=()):
             + '<p class="enc-msg" role="status"></p><button type="submit" class="enc-send">Enviar</button></form></dialog>')
 
 
-def html_week(days, good=(), ceil={}):
-    """Lista vertical (teléfono): por día, máx/mín, cuatro filas de marcas (nubes, lluvia, viento, temp. máx) viento medio y techo del día."""
-    rows = ['<div class="wk-key"><span><i class="k-cd"></i>nubes</span><span><i class="k-rn"></i>lluvia</span>'
-            '<span><i class="k-wn"></i>viento</span><span><i class="k-tm"></i>temp. máx</span>'
-            '<span><span class="star">★</span>recomendable volar</span></div>']
+def html_week(days, good=(), ceil={}, therm={}):
+    """Lista vertical (teléfono): por día, máx/mín, cuatro filas de marcas (nubes, lluvia, viento, temp. máx) viento medio, techo e intensidad de térmicas."""
+    keys = "".join(f'<span>{wk_ico(c)}{t}</span>' for c, t in
+                   (("cd", "nubes"), ("rn", "lluvia"), ("wn", "viento"), ("tm", "temp. máx")))
+    rows = [f'<div class="wk-key">{keys}<span><span class="star">★</span>recomendable volar</span></div>']
     for i, d in enumerate(days):
         ang = (d["wdir"] + 180) % 360
         arrow = (f'<svg class="wa" viewBox="-6 -6 12 12" style="transform:rotate({ang:.0f}deg)" aria-hidden="true">'
@@ -1258,6 +1264,8 @@ def html_week(days, good=(), ceil={}):
         ok = d["date"].isoformat() in good
         z = ceil.get(d["date"].isoformat())
         tc = "—" if z is None else f"{round(z, -1):.0f} m"
+        w = therm.get(d["date"].isoformat())
+        tw = "—" if w is None else f"{w:.1f} m/s"
         star = ' <span class="star" role="img" aria-label="recomendable para volar">★</span>' if ok else ""
         rows.append(
             f'<div class="wk-r{" ok" if ok else ""}"><div class="wk-d">'
@@ -1268,13 +1276,222 @@ def html_week(days, good=(), ceil={}):
             f'{_ticks(math.sqrt(d["rain"] / 12) if d["rain"] >= 0.2 else 0, cls="rn")}'
             f'{_ticks(d["wind"] / 40, cls="wn")}'
             f'{_ticks(d["tmax"] / 40, cls="tm")}</div>'   # escala 0–40 °C: 4° por marca
-            f'<div class="wk-w"><span class="wk-tc">techo <b>{tc}</b></span><b>{arrow}{d["wind"]:.0f} km/h</b>{rain}</div></div>')
+            f'<div class="wk-w"><span class="wk-tc">techo <b>{tc}</b></span><span class="wk-th">térm. <b>{tw}</b></span><b>{arrow}{d["wind"]:.0f} km/h</b>{rain}</div></div>')
     return "".join(rows)
+
+
+# ---------- meteograma de 3 días (altura × hora) ----------
+MG_HOURS = range(8, 21)
+MG_CW, MG_RH, MG_TOP, MG_GAP = 30, 28, 40, 6        # columna, fila, cabecera y separación entre días (px)
+MG_W = len(DAYS) * (len(MG_HOURS) * MG_CW + MG_GAP) - MG_GAP
+MG_BANDS = [(0.2, "#8f92d6"), (0.6, "#6f86e6"), (1.0, "#4aa3f0"), (1.4, "#2fc6ea"), (1.8, "#16dccb"), (2.2, "#4ee89a")]
+
+
+def mg_levels(floor):
+    """Alturas (m) de las 14 filas: finas cerca del suelo, gruesas arriba."""
+    return [floor + d for d in (100, 300, 600, 900, 1200, 1500, 1800, 2200, 2600, 3000, 4000, 5000)] + [7500, 9500]
+
+
+def barb_defs():
+    """Banderines de viento en km/h (pluma = 10, media = 5, triángulo = 50), con las plumas del lado del hemisferio sur."""
+    out = []
+    for v in range(0, 205, 5):
+        if v == 0:
+            out.append('<g id="wb0" transform="scale(.68)"><circle r="3" fill="none"/></g>')
+            continue
+        d, fill, y, rest = "M0 8V-10", "", -10.0, v
+        while rest >= 50:
+            fill += f"M0 {y}L-8 {y + 1}L0 {y + 4}Z"; y += 4.5; rest -= 50
+        while rest >= 10:
+            d += f"M0 {y}l-7.5 -2.5"; y += 3; rest -= 10
+        if rest:
+            y += 3 if v == 5 else 0      # una media pluma sola va un poco más adentro
+            d += f"M0 {y}l-4 -1.4"
+        out.append(f'<g id="wb{v}" transform="scale(.68)"><path d="{d}" fill="none"/>' + (f'<path d="{fill}" fill="currentColor"/>' if fill else "") + "</g>")
+    return f'<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>{"".join(out)}</defs></svg>'
+
+
+def _smooth(pts):
+    """Curva suave (Catmull-Rom) por los puntos; devuelve los tramos, sin el «M» inicial."""
+    out = []
+    for i in range(len(pts) - 1):
+        p0, p1, p2, p3 = pts[max(i - 1, 0)], pts[i], pts[i + 1], pts[min(i + 2, len(pts) - 1)]
+        c1 = (p1[0] + (p2[0] - p0[0]) / 8, p1[1] + (p2[1] - p0[1]) / 8)
+        c2 = (p2[0] - (p3[0] - p1[0]) / 8, p2[1] - (p3[1] - p1[1]) / 8)
+        out.append(f"C{c1[0]:.0f} {c1[1]:.0f} {c2[0]:.0f} {c2[1]:.0f} {p2[0]:.0f} {p2[1]:.0f}")
+    return "".join(out)
+
+
+def mg_columns(skey, day, models):
+    """Una columna por hora, con los dos modelos ponderados por cercanía."""
+    srcs = []
+    for a, md in zip(models, MODELS):
+        d = load(md[0], skey)
+        srcs.append((a, d["hourly"], d["elevation"], {p["h"]: p for p in a["prof"]}))
+    cols = []
+    for hr in MG_HOURS:
+        ms = []
+        for a, h, elev, prof in srcs:
+            i = h["time"].index(f"{day}T{hr:02d}:00")
+            wind = [(elev + 10, *_uv(h["wind_speed_10m"][i] or 0, h["wind_direction_10m"][i] or 0))]
+            for L in LEVELS:
+                gh, sp, wd = (h[f"{k}_{L}hPa"][i] for k in ("geopotential_height", "wind_speed", "wind_direction"))
+                if gh is not None and sp is not None and gh > elev + 100:
+                    wind.append((gh, *_uv(sp, wd)))
+            wind.sort()
+            ms.append((a["w"], sorted(wind), interp_profile(h, i, elev, h["temperature_2m"][i]), prof[hr], elev))
+        avg = lambda f: sum(m[0] * f(m) for m in ms)
+        cols.append({"h": hr, "ms": ms, "top": avg(lambda m: m[3]["top"]), "lcl": avg(lambda m: m[3]["lcl"]),
+                     "wstar": avg(lambda m: m[3]["wstar"]), "elev": avg(lambda m: m[4])})
+    return cols
+
+
+def _lin(pts, z):
+    """Interpolación lineal en una lista ordenada [(z, a, b...)]; fuera de rango, el extremo."""
+    if z <= pts[0][0]:
+        return pts[0][1:]
+    for p, q in zip(pts, pts[1:]):
+        if p[0] <= z <= q[0]:
+            f = (z - p[0]) / (q[0] - p[0]) if q[0] != p[0] else 0
+            return tuple(x + f * (y - x) for x, y in zip(p[1:], q[1:]))
+    return pts[-1][1:]
+
+
+def mg_wind(col, z):
+    """(km/h, grados de donde viene) a la altura z."""
+    u = v = sp = 0.0
+    for w, wind, *_ in col["ms"]:
+        a, b = _lin(wind, z)
+        u += w * a; v += w * b; sp += w * math.hypot(a, b)
+    return sp, _spd_dir(u, v)[1]
+
+
+def mg_thermal(col, z):
+    """Fuerza de la térmica a la altura z: nula en suelo y tope, máxima (w*) a un cuarto de la capa."""
+    zi = col["top"] - col["elev"]
+    if zi < 350 or z > col["top"]:
+        return 0.0
+    x = max((z - col["elev"]) / zi, 0.03)
+    return col["wstar"] * min(1.0, x ** (1 / 3) * (1 - x) / 0.4725)
+
+
+def windgram(i, site, data, dates):
+    skey, name, elev_real = site[0], site[1], site[4]
+    days = [[data[(skey, d, m[0])] for m in MODELS] for d in DAYS]
+    grid = [mg_columns(skey, d, ms) for d, ms in zip(DAYS, days)]
+    floor = int(min(min(c["elev"] for c in grid[0]), elev_real) // 100 * 100)
+    levels = mg_levels(floor)
+    n = len(levels)
+    plot_h = n * MG_RH
+    bottom = MG_TOP + plot_h
+    knots = [(floor, bottom)] + [(z, bottom - (k + 0.5) * MG_RH) for k, z in enumerate(levels)] + [(levels[-1] + 1000, MG_TOP)]
+    y = lambda z: _lin(knots, z)[0]
+    x0 = lambda j, c: j * (len(MG_HOURS) * MG_CW + MG_GAP) + c * MG_CW      # borde izquierdo de la columna
+
+    clouds, fills, lines, barbs, texts, info = [], [], [], [], [], []
+    for j, cols in enumerate(grid):
+        xc = [x0(j, c) + MG_CW / 2 for c in range(len(cols))]
+        xl, xr = x0(j, 0), x0(j, len(cols))
+        # nubes: opacidad según cobertura
+        for c, col in enumerate(cols):
+            for k, z in enumerate(levels):
+                cc = sum(w * _lin(p["ccol"], z)[0] for w, _, _, p, _ in col["ms"])
+                if cc >= 25:
+                    clouds.append(f'<rect x="{x0(j, c) - 2}" y="{bottom - (k + 1) * MG_RH}" width="{MG_CW + 4}" '
+                                  f'height="{MG_RH}" opacity="{0.08 + 0.5 * min(cc, 100) / 100:.2f}"/>')
+        # térmicas: una mancha por umbral de fuerza
+        for th, color in MG_BANDS:
+            runs, run = [], []
+            for c, col in enumerate(cols):
+                zs = [col["elev"] + (col["top"] - col["elev"]) * s / 40 for s in range(41)]
+                zs = [z for z in zs if mg_thermal(col, z) >= th]
+                if zs:
+                    lo = floor if zs[0] - col["elev"] < 120 else zs[0]
+                    run.append((c, y(zs[-1]), y(lo)))
+                elif run:
+                    runs.append(run); run = []
+            if run:
+                runs.append(run)
+            for r in runs:
+                hi = [(x0(j, r[0][0]) + 3, r[0][1])] + [(xc[c], a) for c, a, _ in r] + [(x0(j, r[-1][0] + 1) - 3, r[-1][1])]
+                lo = [(x0(j, r[-1][0] + 1) - 3, r[-1][2])] + [(xc[c], z) for c, _, z in reversed(r)] + [(x0(j, r[0][0]) + 3, r[0][2])]
+                fills.append(f'<path fill="{color}" d="M{hi[0][0]:.0f} {hi[0][1]:.0f}{_smooth(hi)}'
+                             f'L{lo[0][0]:.0f} {lo[0][1]:.0f}{_smooth(lo)}Z"/>')
+        # tope térmico, isocero y base de nube
+        top = [(xc[c], y(max(col["top"], col["elev"]))) for c, col in enumerate(cols)]
+        top = [(xl, top[0][1])] + top + [(xr, top[-1][1])]
+        lines.append(f'<path class="mg-top" d="M{top[0][0]:.0f} {top[0][1]:.0f}{_smooth(top)}"/>')
+        iso = []
+        for c, col in enumerate(cols):
+            prev = None
+            for z in range(floor, levels[-1], 100):
+                t = sum(w * sample_temp(pts, z) for w, _, pts, _, _ in col["ms"])
+                if t <= 0:
+                    iso.append((xc[c], y(z if prev is None else z - 100 + 100 * prev / (prev - t))))
+                    break
+                prev = t
+        if len(iso) > 1:
+            lines.append(f'<path class="mg-iso" d="M{iso[0][0]:.0f} {iso[0][1]:.0f}{_smooth(iso)}"/>')
+        for c, col in enumerate(cols):
+            if col["lcl"] < col["top"] - 80 and col["wstar"] > 0.2:
+                lines.append(f'<path class="mg-cu" d="M{x0(j, c) + 6} {y(col["lcl"]):.0f}h{MG_CW - 12}"/>')
+        # viento, techo y lectura al tocar
+        for c, col in enumerate(cols):
+            here = []
+            for k, z in enumerate(levels):
+                sp, wd = mg_wind(col, z)
+                cls = "w3" if sp >= 35 else "w2" if sp >= 20 else "w1"
+                v = min(200, int(sp / 5 + 0.5) * 5)
+                barbs.append(f'<use href="#wb{v}" class="{cls}" transform="translate({xc[c]:.0f} {bottom - (k + 0.5) * MG_RH:.0f})'
+                             f' rotate({wd:.0f})"/>')
+                here.append([round(sp), deg_to_card(wd), round(max(0.0, mg_thermal(col, z)), 1)])
+            cu = col["lcl"] < col["top"] - 80
+            ceil = round(min(col["top"], col["lcl"]) if cu else col["top"], -1)
+            texts.append(f'<text class="mg-ceil" x="{xc[c]:.0f}" y="{bottom + 14}">{ceil:.0f}</text>')
+            texts.append(f'<text class="mg-h" x="{xc[c]:.0f}" y="{MG_TOP - 8}">{col["h"]}</text>')
+            info.append([col["h"], int(ceil), here])
+        hm = lambda t: f"{int(t):02d}:{round((t % 1) * 60) % 60:02d}"
+        d = dates[j]
+        a = days[j][0]
+        texts.append(f'<text class="mg-day" x="{xl + 6}" y="14">{"hoy " if j == 0 else ""}{WD[d.weekday()]} {d.day:02d}</text>'
+                     f'<text class="mg-sun" x="{xr - 6}" y="14">sol {hm(a["sunrise"])}–{hm(a["sunset"])}</text>')
+
+    grid_lines = "".join(f'<path d="M{x0(j, c)} {MG_TOP - 20}V{bottom}"/>' for j in range(len(DAYS)) for c in range(len(MG_HOURS) + 1))
+    grid_lines += "".join(f'<path d="M0 {bottom - k * MG_RH}H{MG_W}"/>' for k in range(n + 1))
+    height = bottom + 20
+    axis = "".join(f'<text x="36" y="{bottom - (k + 0.5) * MG_RH + 3.5:.0f}">{z}</text>' for k, z in enumerate(levels))
+    meta = {"d": [f'{"hoy " if j == 0 else ""}{WD[d.weekday()]} {d.day:02d}' for j, d in enumerate(dates)],
+            "z": levels, "floor": floor, "c": info}
+    key = "".join(f'<span><i style="background:{c}"></i>{t:g}</span>' for t, c in MG_BANDS)
+    help_ = ("Cada columna es una hora y cada fila una altura en metros sobre el nivel del mar (la escala se comprime arriba). "
+             "Banderines: el palo apunta hacia donde viene el viento; pluma = 10 km/h, media = 5, triángulo = 50. "
+             "Color de fondo: fuerza de la térmica en m/s, estimada a partir de la capa límite y la radiación. "
+             "Gris: nubes. Números de abajo: techo de cada hora. GFS e ICON combinados.")
+    return (f'<section class="mg" data-site="{i}"{"" if i == DEF else " hidden"}>'
+            f'<div class="map-h"><div><b>Viento y térmicas {ttmark(help_)}</b><span>{esc(name)} · 3 días</span></div>'
+            f'<button type="button" data-close>Cerrar</button></div>'
+            f'<p class="mg-read" aria-live="polite">Toca el gráfico para leer una altura y una hora</p>'
+            f'<div class="mg-box"><svg class="mg-axis" width="40" height="{height}" aria-hidden="true">'
+            f'<text x="36" y="{MG_TOP - 8}">m</text>{axis}<text x="36" y="{bottom + 14}">techo</text></svg>'
+            f'<div class="mg-scroll"><svg class="mg-plot" width="{MG_W}" height="{height}" role="img" '
+            f'aria-label="Viento por altura, térmicas, nubes y techo, hora a hora, 3 días" data-g=\'{json.dumps(meta, separators=(",", ":"))}\'>'
+            f'<defs><clipPath id="mgc{i}"><rect x="0" y="{MG_TOP}" width="{MG_W}" height="{plot_h}"/></clipPath></defs>'
+            f'<g class="mg-grid">{grid_lines}</g>'
+            f'<g clip-path="url(#mgc{i})"><g class="mg-cloud">{"".join(clouds)}</g><g class="mg-fill">{"".join(fills)}</g>'
+            f'<path class="mg-launch" d="M0 {y(elev_real):.0f}H{MG_W}"/>{"".join(lines)}</g>'
+            f'<g class="mg-wind">{"".join(barbs)}</g>{"".join(texts)}'
+            f'<rect class="mg-mark" width="{MG_CW}" height="{MG_RH}" hidden/></svg></div></div>'
+            f'<div class="mg-key"><div><b>térmica m/s</b>{key}</div>'
+            f'<div><span><i class="l tp"></i>tope térmico</span><span><i class="l cu"></i>base de nube</span>'
+            f'<span><i class="l iso"></i>isocero (0 °C)</span><span><i class="l launch"></i>despegue</span></div>'
+            f'<div><b>viento km/h</b><span><i style="background:#1d2733"></i>&lt; 20</span><span><i style="background:#9a6200"></i>20–34</span>'
+            f'<span><i style="background:#c22f1d"></i>35 o más</span></div></div></section>')
 
 
 # ---------- portada ----------
 UI_ICONS = {
  "storm": ICONS["storm"],
+ "wind": ICONS["wind"],
  "cloudy": '<path d="M7 18a4.5 4.5 0 1 1 .8-8.9A5.5 5.5 0 0 1 18.4 10 4 4 0 0 1 17 18z"/>',
  "clear": '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
  "cal": '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/>',
@@ -1343,6 +1560,7 @@ def hero_blocks(models, i, j, date):
     title = (f'<h1 class="hl" data-hero="{key}" data-sky="{photo_key(models)}"{hidden}>'
              f'<span>{when}</span><span>{esc(verdict[0].lower())}</span></h1>')
     facts = (f'<span>techo <b>{round(ceil, -1):.0f} m</b></span>'
+             f'<span>térmicas <b>{wavg(models, "wbar"):.1f} m/s</b></span>'
              f'<span>rachas <b>{gust}</b></span><span>ventana <b>{win}</b></span>')
     _, stab, inv_z = air_state(models)
     inv_txt = "" if inv_z is None else f' · inversión a {round(inv_z, -2):.0f} m'
@@ -1352,7 +1570,8 @@ def hero_blocks(models, i, j, date):
             f'<p class="airstate" data-sev="{stab[1]}">Atmósfera <b>{stab[0].lower()}</b>{inv_txt}</p>'
             f'<p class="facts">{facts}<span class="predf" data-sev="{pcat[1]}">predictibilidad <b>{idx} %</b></span></p>'
             f'<div class="actions"><button type="button" class="mapbtn" data-map="{i}">{ui_ico("map")}Ver mapa</button>'
-            f'<button type="button" class="mapbtn" data-week>{ui_ico("cal")}Próximos 7 días</button></div></div>')
+            f'<button type="button" class="mapbtn" data-week>{ui_ico("cal")}Próximos 7 días</button>'
+            f'<button type="button" class="mapbtn" data-gram>{ui_ico("wind")}Viento y térmicas</button></div></div>')
     return title, info
 
 
@@ -1419,7 +1638,7 @@ def photo_css():
     return "".join(css)
 
 
-SLOTS = ("titles", "infos", "chips", "segs", "apprs", "panels", "weeks")
+SLOTS = ("titles", "infos", "chips", "segs", "apprs", "panels", "weeks", "grams")
 
 
 def main():
@@ -1495,7 +1714,7 @@ def main():
     wk_help = ("Nubes: cobertura diurna (10–19 h), 10 marcas = 100 %. Lluvia: mm del día, lleno desde 12 mm. "
                "Viento: media 10–19 h, lleno = 40 km/h; la flecha indica hacia dónde sopla. Temperatura: máxima, lleno = 40 °C. "
                "Cifras: máxima / mínima en °C. ★ = sin riesgo de lluvia, sobredesarrollo ni viento fuerte (GFS + ICON). "
-               "Techo: metros sobre el nivel del mar (GFS + ICON). El resto es GFS en superficie: la confianza baja desde el día 4–5.")
+               "Techo en metros sobre el nivel del mar y térm. = intensidad media de las térmicas en las horas centrales (GFS + ICON). El resto es GFS en superficie: la confianza baja desde el día 4–5.")
     record = []
     for i, s_ in enumerate(SITES):
         wd = week_days(s_[0])
@@ -1508,10 +1727,14 @@ def main():
                     record.append(forecast_record(s_[0], d_, j_, ms_))
             good = {d_ for d_, ms_ in analysed.items() if assess(ms_)[1] == REC[0]}
             ceil = {d_: wavg(ms_, "ceiling") for d_, ms_ in analysed.items()}
+            therm = {d_: wavg(ms_, "wbar") for d_, ms_ in analysed.items()}
             part[i]["weeks"] = (f'<section class="wk" data-site="{i}"{"" if i == DEF else " hidden"}>'
                       f'<div class="map-h"><div><b>Próximos 7 días {ttmark(wk_help)}</b><span>{esc(s_[1])}</span></div>'
                       f'<button type="button" data-close>Cerrar</button></div>'
-                      f'<div class="card wk-in">{html_week(wd, good, ceil)}</div></section>')
+                      f'<div class="card wk-in">{html_week(wd, good, ceil, therm)}</div></section>')
+
+    for i, s in enumerate(SITES):
+        part[i]["grams"] = windgram(i, s, data, dates)
 
     for i, s in enumerate(SITES):
         for j, day in enumerate(DAYS):
@@ -1649,6 +1872,8 @@ def main():
   <a id="mapExt" href="#" target="_blank" rel="noopener">Abrir en OpenStreetMap ↗</a>
 </dialog>
 <dialog class="sheetdlg" id="weekDlg" aria-label="Pronóstico de 7 días">{slot("weeks")}</dialog>
+<dialog class="sheetdlg" id="gramDlg" aria-label="Viento y térmicas, 3 días">{slot("grams")}</dialog>
+{barb_defs()}
 <dialog class="sheetdlg" id="popDlg" aria-label="Detalle del modelo">
   <div class="pop-x"><button type="button" data-close>Cerrar</button></div>
   <div id="popBody"></div>
@@ -1657,6 +1882,7 @@ def main():
   <nav>
     <a href="#hero">Inicio</a>
     <a href="#apreciacion">Apreciación del día</a>
+    <button type="button" data-gram>Viento y térmicas (3 días)</button>
     <button type="button" data-week>Próximos 7 días</button>
     {rate_menu}
     <a href="#carta">Carta sinóptica</a>

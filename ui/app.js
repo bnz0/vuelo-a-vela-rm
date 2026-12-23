@@ -4,7 +4,7 @@
   function all(q){ return Array.prototype.slice.call(document.querySelectorAll(q)); }
 
   function apply(){
-    all('.wk').forEach(function(el){ el.hidden = el.dataset.site!==sel.site; });
+    all('.wk,.mg').forEach(function(el){ el.hidden = el.dataset.site!==sel.site; });
     all('.ap').forEach(function(el){ el.hidden = el.id!=='ap-'+sel.site+'-'+sel.day; });
     all('.site').forEach(function(el){ el.hidden = el.id!=='site-'+sel.site+'-'+sel.day+'-'+sel.mod; });
     all('[data-hero]').forEach(function(el){ el.hidden = el.dataset.hero!==sel.site+'-'+sel.day; });
@@ -119,6 +119,23 @@
   mapDlg.addEventListener('click',function(e){ if(e.target===mapDlg) mapDlg.close(); });
 
   // ventanas: 7 días, y curva térmica / viento por altura (se copian desde su <template> al abrir)
+  // meteograma: al tocar se lee la altura y la hora de ese punto
+  var gramDlg=document.getElementById('gramDlg');
+  document.addEventListener('click',function(e){
+    if(e.target.closest('[data-gram]')) gramDlg.showModal();
+    if(e.target===gramDlg) gramDlg.close();
+    var svg=e.target.closest('.mg-plot'); if(!svg) return;
+    var g=JSON.parse(svg.dataset.g), box=svg.getBoundingClientRect(), x=e.clientX-box.left, y=e.clientY-box.top;
+    var nd=g.d.length, n=g.c.length/nd, CW=30, RH=28, TOP=40, GAP=6, day=Math.max(0,Math.min(nd-1,Math.floor((x+GAP/2)/(n*CW+GAP))));
+    var col=Math.max(0,Math.min(n-1,Math.floor((x-day*(n*CW+GAP))/CW)));
+    var k=Math.max(0,Math.min(g.z.length-1,Math.floor((TOP+g.z.length*RH-y)/RH)));
+    var c=g.c[day*n+col], v=c[2][k];
+    svg.closest('.mg').querySelector('.mg-read').textContent=g.d[day]+' · '+c[0]+' h · '+g.z[k]+' m: viento '+v[1]+' '+v[0]+' km/h'+
+      (v[2]>=0.2?' · térmica '+v[2].toFixed(1)+' m/s':' · sin térmica')+' · techo '+c[1]+' m';
+    var mark=svg.querySelector('.mg-mark');
+    mark.setAttribute('x',day*(n*CW+GAP)+col*CW); mark.setAttribute('y',TOP+(g.z.length-1-k)*RH); mark.removeAttribute('hidden');
+  });
+
   var weekDlg=document.getElementById('weekDlg'), popDlg=document.getElementById('popDlg'), popBody=document.getElementById('popBody');
   document.addEventListener('click',function(e){
     if(e.target.closest('[data-week]')) weekDlg.showModal();
