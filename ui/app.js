@@ -131,7 +131,7 @@
     var k=Math.max(0,Math.min(g.z.length-1,Math.floor((TOP+g.z.length*RH-y)/RH)));
     var c=g.c[day*n+col], v=c[2][k];
     svg.closest('.mg').querySelector('.mg-read').textContent=g.d[day]+' · '+c[0]+' h · '+g.z[k]+' m: viento '+v[1]+' '+v[0]+' km/h'+
-      (v[2]>=0.2?' · térmica '+v[2].toFixed(1)+' m/s':' · sin térmica')+' · techo '+c[1]+' m';
+      (v[2]>=0.2?' · térmica '+v[2].toFixed(1)+' m/s':' · sin térmica')+' · techo '+c[1]+' m'+(c[3]?' · útil '+c[3]+' m':' · sin techo útil');
     var mark=svg.querySelector('.mg-mark');
     mark.setAttribute('x',day*(n*CW+GAP)+col*CW); mark.setAttribute('y',TOP+(g.z.length-1-k)*RH); mark.removeAttribute('hidden');
   });

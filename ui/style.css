@@ -316,12 +316,13 @@ dialog#gramDlg{width:min(1256px,calc(100vw - 16px));max-height:94vh;max-height:9
 .mg-cloud{fill:#6f7782;filter:blur(3px)}
 .mg-fill{opacity:.7}
 .mg-top{fill:none;stroke:#111820;stroke-width:2}
-.mg-iso{fill:none;stroke:#d8568a;stroke-width:2}
-.mg-cu{fill:none;stroke:#111820;stroke-width:3;stroke-linecap:round;stroke-dasharray:1 5}
+.mg-lcl{fill:none;stroke:#d8568a;stroke-width:2}
+.mg-use{fill:none;stroke:#111820;stroke-width:2;stroke-linecap:round;stroke-dasharray:6 4}
 .mg-launch{fill:none;stroke:#3d6b0f;stroke-width:1.2;stroke-dasharray:4 4}
 .mg-wind{stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .mg-wind use{stroke:currentColor}.w1{color:#1d2733}.w2{color:#9a6200}.w3{color:#c22f1d}
 .mg-plot text{text-anchor:middle;font-size:10px}
+.mg-plot .mg-un{fill:#111820;font-weight:500}
 .mg-plot .mg-h{fill:#4b5866}.mg-plot .mg-ceil{fill:#b4271a;font-weight:500}
 .mg-plot .mg-day{fill:#111820;font-size:11.5px;text-anchor:start;font-weight:500}
 .mg-plot .mg-sun{fill:#4b5866;text-anchor:end}
@@ -331,7 +332,7 @@ dialog#gramDlg{width:min(1256px,calc(100vw - 16px));max-height:94vh;max-height:9
 .mg-key span{display:inline-flex;align-items:center;gap:5px}
 .mg-key i{width:9px;height:9px;border-radius:50%}
 .mg-key i.l{width:14px;height:0;border-radius:0;border-top:2px solid #111820}
-.mg-key i.cu{border-top-style:dotted;border-top-width:3px}.mg-key i.iso{border-color:#d8568a}.mg-key i.launch{border-top:1px dashed #3d6b0f}
+.mg-key i.use{border-top-style:dashed}.mg-key i.lcl{border-color:#d8568a}.mg-key i.launch{border-top:1px dashed #3d6b0f}
 .sheetdlg .chart,.sheetdlg .panel,.sheetdlg .wk-in{background:var(--card)}
 .sheetdlg .map-h b{display:flex;align-items:center;gap:8px}
 .pop-x{display:flex;justify-content:flex-end;margin-bottom:8px}

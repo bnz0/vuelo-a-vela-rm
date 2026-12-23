@@ -349,6 +349,27 @@ SEV = {"go": 0, "cau": 1, "no": 2}
 # la pregunta no es si se puede volar, sino si es recomendable
 REC = [("RECOMENDABLE", "go"), ("CON PRECAUCIÓN", "cau"), ("POCO RECOMENDABLE", "no")]
 
+USE_W = 1.0   # m/s: con menos ascenso un parapente (cae ~1 m/s) casi no sube
+
+
+def therm_at(z, ground, top, wstar):
+    """Fuerza estimada de la térmica a la altura z: nula en suelo y tope, máxima (w*) a un cuarto de la capa."""
+    zi = top - ground
+    if zi < 350 or z > top:
+        return 0.0
+    x = max((z - ground) / zi, 0.03)
+    return wstar * min(1.0, x ** (1 / 3) * (1 - x) / 0.4725)
+
+
+def usable_top(ground, top, wstar):
+    """Techo útil: la altura más alta donde la térmica todavía llega a USE_W; None si nunca llega."""
+    for s in range(100, 0, -1):
+        z = ground + (top - ground) * s / 100
+        if therm_at(z, ground, top, wstar) >= USE_W:
+            return z
+    return None
+
+
 def day_indices(t, day):
     return [k for k, ts in enumerate(t) if ts.startswith(day) and 8 <= int(ts[11:13]) <= 21]
 
@@ -454,6 +475,13 @@ def analyse(site, day, model):
     cumulus = lcl_min < top_max - 80
     ceiling = min(top_max, lcl_min) if cumulus else top_max
     band = max(0, ceiling - elev_real)
+    # techo útil del día: el mejor de las horas centrales (sin pasar la base de nube); el despegue si no hay
+    uses = []
+    for p in mid_hours:
+        u = usable_top(elev, p["top"], p["wstar"])
+        if u is not None:
+            uses.append(min(u, p["lcl"]) if p["lcl"] < p["top"] - 80 else u)
+    ceil_use = max([elev_real] + uses)
 
     active_hours = [p["h"] for p in prof if p["active"]]
     win = (min(active_hours), max(active_hours) + 1) if active_hours else None
@@ -587,7 +615,7 @@ def analyse(site, day, model):
                mlabel=mlabel, top_src=top_src, cell_km=_km(lat, lon, d["latitude"], d["longitude"]), w=1.0,
                tmax=tmax, tmin=tmin, hour_tmax=hour_tmax, tmax_d=tmax_d, tmin_d=tmin_d, hour_hi=hour_hi, hour_lo=hour_lo, rh_lo=rh_lo, rh_hi=rh_hi,
                rh_mid=rh_mid, td_mid=td_mid, qnh=qnh, rows=rows, prof=prof,
-               top_max=top_max, lcl_min=lcl_min, cumulus=cumulus, ceiling=ceiling, band=band,
+               top_max=top_max, lcl_min=lcl_min, cumulus=cumulus, ceiling=ceiling, band=band, ceil_use=ceil_use,
                sunrise=sunrise, sunset=sunset,
                wbar=wbar, wmax=wmax, netto_bar=netto_bar, win=win, wmean=wmean,
                wpk=wpk, wpk_z=wpk_z, band_lo=band_lo, band_hi=band_hi,
@@ -1022,6 +1050,9 @@ def render_appr(models, i, j, daylabel):
     cu = [a for a in models if a["cumulus"]]
     nub = f'cúmulos, base ~{round(min(a["lcl_min"] for a in cu), -1):.0f} m' if cu else 'térmica azul'
     ct = f'Promedio ponderado · +{round(band, -1):.0f} m sobre el despegue · {nub}'
+    use = avg("ceil_use")
+    ct += (f' · útil ~{round(use, -1):.0f} m (donde la térmica aún llega a {USE_W:g} m/s)'
+           if use > models[0]["elev_real"] + 100 else f' · sin techo útil: la térmica no llega a {USE_W:g} m/s')
     ct += kmodels(lambda a: f'{round(a["ceiling"], -1):.0f} m')
     cchip = ("ALTO", "go") if band >= 900 else ("MEDIO", "cau") if band >= 400 else ("BAJO", "no")
     # 5 · intensidad
@@ -1367,12 +1398,7 @@ def mg_wind(col, z):
 
 
 def mg_thermal(col, z):
-    """Fuerza de la térmica a la altura z: nula en suelo y tope, máxima (w*) a un cuarto de la capa."""
-    zi = col["top"] - col["elev"]
-    if zi < 350 or z > col["top"]:
-        return 0.0
-    x = max((z - col["elev"]) / zi, 0.03)
-    return col["wstar"] * min(1.0, x ** (1 / 3) * (1 - x) / 0.4725)
+    return therm_at(z, col["elev"], col["top"], col["wstar"])
 
 
 def windgram(i, site, data, dates):
@@ -1417,24 +1443,27 @@ def windgram(i, site, data, dates):
                 lo = [(x0(j, r[-1][0] + 1) - 3, r[-1][2])] + [(xc[c], z) for c, _, z in reversed(r)] + [(x0(j, r[0][0]) + 3, r[0][2])]
                 fills.append(f'<path fill="{color}" d="M{hi[0][0]:.0f} {hi[0][1]:.0f}{_smooth(hi)}'
                              f'L{lo[0][0]:.0f} {lo[0][1]:.0f}{_smooth(lo)}Z"/>')
-        # tope térmico, isocero y base de nube
+        # tope térmico, nivel de condensación (línea rosada) y techo útil
         top = [(xc[c], y(max(col["top"], col["elev"]))) for c, col in enumerate(cols)]
         top = [(xl, top[0][1])] + top + [(xr, top[-1][1])]
         lines.append(f'<path class="mg-top" d="M{top[0][0]:.0f} {top[0][1]:.0f}{_smooth(top)}"/>')
-        iso = []
-        for c, col in enumerate(cols):
-            prev = None
-            for z in range(floor, levels[-1], 100):
-                t = sum(w * sample_temp(pts, z) for w, _, pts, _, _ in col["ms"])
-                if t <= 0:
-                    iso.append((xc[c], y(z if prev is None else z - 100 + 100 * prev / (prev - t))))
-                    break
-                prev = t
-        if len(iso) > 1:
-            lines.append(f'<path class="mg-iso" d="M{iso[0][0]:.0f} {iso[0][1]:.0f}{_smooth(iso)}"/>')
-        for c, col in enumerate(cols):
-            if col["lcl"] < col["top"] - 80 and col["wstar"] > 0.2:
-                lines.append(f'<path class="mg-cu" d="M{x0(j, c) + 6} {y(col["lcl"]):.0f}h{MG_CW - 12}"/>')
+        cond = [(xc[c], y(min(col["lcl"], levels[-1]))) for c, col in enumerate(cols)]
+        lines.append(f'<path class="mg-lcl" d="M{cond[0][0]:.0f} {cond[0][1]:.0f}{_smooth(cond)}"/>')
+        use_cols = []
+        for col in cols:
+            u = usable_top(col["elev"], col["top"], col["wstar"])
+            if u is not None and col["lcl"] < col["top"] - 80:
+                u = min(u, col["lcl"])
+            use_cols.append(u)
+        run = []
+        for c, u in enumerate(use_cols + [None]):
+            if u is not None:
+                run.append((xc[c], y(u)))
+            elif run:
+                if len(run) == 1:
+                    run = [(run[0][0] - 8, run[0][1]), (run[0][0] + 8, run[0][1])]
+                lines.append(f'<path class="mg-use" d="M{run[0][0]:.0f} {run[0][1]:.0f}{_smooth(run)}"/>')
+                run = []
         # viento, techo y lectura al tocar
         for c, col in enumerate(cols):
             here = []
@@ -1449,7 +1478,9 @@ def windgram(i, site, data, dates):
             ceil = round(min(col["top"], col["lcl"]) if cu else col["top"], -1)
             texts.append(f'<text class="mg-ceil" x="{xc[c]:.0f}" y="{bottom + 14}">{ceil:.0f}</text>')
             texts.append(f'<text class="mg-h" x="{xc[c]:.0f}" y="{MG_TOP - 8}">{col["h"]}</text>')
-            info.append([col["h"], int(ceil), here])
+            u = None if use_cols[c] is None else int(round(use_cols[c], -1))
+            texts.append(f'<text class="mg-un" x="{xc[c]:.0f}" y="{bottom + 28}">{"—" if u is None else u}</text>')
+            info.append([col["h"], int(ceil), here, u])
         hm = lambda t: f"{int(t):02d}:{round((t % 1) * 60) % 60:02d}"
         d = dates[j]
         a = days[j][0]
@@ -1458,7 +1489,7 @@ def windgram(i, site, data, dates):
 
     grid_lines = "".join(f'<path d="M{x0(j, c)} {MG_TOP - 20}V{bottom}"/>' for j in range(len(DAYS)) for c in range(len(MG_HOURS) + 1))
     grid_lines += "".join(f'<path d="M0 {bottom - k * MG_RH}H{MG_W}"/>' for k in range(n + 1))
-    height = bottom + 20
+    height = bottom + 34
     axis = "".join(f'<text x="36" y="{bottom - (k + 0.5) * MG_RH + 3.5:.0f}">{z}</text>' for k, z in enumerate(levels))
     meta = {"d": [f'{"hoy " if j == 0 else ""}{WD[d.weekday()]} {d.day:02d}' for j, d in enumerate(dates)],
             "z": levels, "floor": floor, "c": info}
@@ -1466,13 +1497,14 @@ def windgram(i, site, data, dates):
     help_ = ("Cada columna es una hora y cada fila una altura en metros sobre el nivel del mar (la escala se comprime arriba). "
              "Banderines: el palo apunta hacia donde viene el viento; pluma = 10 km/h, media = 5, triángulo = 50. "
              "Color de fondo: fuerza de la térmica en m/s, estimada a partir de la capa límite y la radiación. "
-             "Gris: nubes. Números de abajo: techo de cada hora. GFS e ICON combinados.")
+             "Gris: nubes. Línea rosada: nivel de condensación (base de nube); si queda bajo el tope térmico, hay cúmulos. "
+             f"Números de abajo: techo de cada hora y techo útil, donde la térmica aún llega a {USE_W:g} m/s. GFS e ICON combinados.")
     return (f'<section class="mg" data-site="{i}"{"" if i == DEF else " hidden"}>'
             f'<div class="map-h"><div><b>Viento y térmicas {ttmark(help_)}</b><span>{esc(name)} · 3 días</span></div>'
             f'<button type="button" data-close>Cerrar</button></div>'
             f'<p class="mg-read" aria-live="polite">Toca el gráfico para leer una altura y una hora</p>'
             f'<div class="mg-box"><svg class="mg-axis" width="40" height="{height}" aria-hidden="true">'
-            f'<text x="36" y="{MG_TOP - 8}">m</text>{axis}<text x="36" y="{bottom + 14}">techo</text></svg>'
+            f'<text x="36" y="{MG_TOP - 8}">m</text>{axis}<text x="36" y="{bottom + 14}">techo</text><text x="36" y="{bottom + 28}">útil</text></svg>'
             f'<div class="mg-scroll"><svg class="mg-plot" width="{MG_W}" height="{height}" role="img" '
             f'aria-label="Viento por altura, térmicas, nubes y techo, hora a hora, 3 días" data-g=\'{json.dumps(meta, separators=(",", ":"))}\'>'
             f'<defs><clipPath id="mgc{i}"><rect x="0" y="{MG_TOP}" width="{MG_W}" height="{plot_h}"/></clipPath></defs>'
@@ -1482,8 +1514,8 @@ def windgram(i, site, data, dates):
             f'<g class="mg-wind">{"".join(barbs)}</g>{"".join(texts)}'
             f'<rect class="mg-mark" width="{MG_CW}" height="{MG_RH}" hidden/></svg></div></div>'
             f'<div class="mg-key"><div><b>térmica m/s</b>{key}</div>'
-            f'<div><span><i class="l tp"></i>tope térmico</span><span><i class="l cu"></i>base de nube</span>'
-            f'<span><i class="l iso"></i>isocero (0 °C)</span><span><i class="l launch"></i>despegue</span></div>'
+            f'<div><span><i class="l tp"></i>tope térmico</span><span><i class="l use"></i>techo útil</span>'
+            f'<span><i class="l lcl"></i>nivel de condensación</span><span><i class="l launch"></i>despegue</span></div>'
             f'<div><b>viento km/h</b><span><i style="background:#1d2733"></i>&lt; 20</span><span><i style="background:#9a6200"></i>20–34</span>'
             f'<span><i style="background:#c22f1d"></i>35 o más</span></div></div></section>')
 
@@ -1559,7 +1591,10 @@ def hero_blocks(models, i, j, date):
     gust = f"{round(g_)} km/h" if g_ is not None else "n/d"
     title = (f'<h1 class="hl" data-hero="{key}" data-sky="{photo_key(models)}"{hidden}>'
              f'<span>{when}</span><span>{esc(verdict[0].lower())}</span></h1>')
+    use = wavg(models, "ceil_use")
+    use_txt = f"{round(use, -1):.0f} m" if use > models[0]["elev_real"] + 100 else "—"
     facts = (f'<span>techo <b>{round(ceil, -1):.0f} m</b></span>'
+             f'<span>techo útil <b>{use_txt}</b></span>'
              f'<span>térmicas <b>{wavg(models, "wbar"):.1f} m/s</b></span>'
              f'<span>rachas <b>{gust}</b></span><span>ventana <b>{win}</b></span>')
     _, stab, inv_z = air_state(models)
